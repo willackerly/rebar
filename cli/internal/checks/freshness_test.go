@@ -1,0 +1,79 @@
+package checks
+
+import (
+	"bytes"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/willackerly/rebar/cli/internal/testutil"
+)
+
+func TestFreshnessSourceExcludeDirs(t *testing.T) {
+	clearSettings(t)
+	defer func() { now = time.Now }()
+	at, _ := time.ParseInLocation("2006-01-02 15:04:05", "2026-12-07 12:00:00", time.Local)
+	now = func() time.Time { return at }
+
+	t.Run("default excludes vendor, dist, node_modules, .git, .claude", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, "README.md", "freshness: 2026-12-07\n")
+		testutil.WriteFile(t, root, "vendor/dapple/QUICKCONTEXT.md", "last-synced: 2020-01-01\n")
+		testutil.WriteFile(t, root, "dist/BUILD.md", "freshness: 2020-01-01\n")
+		testutil.WriteFile(t, root, "node_modules/pkg/README.md", "freshness: 2020-01-01\n")
+		testutil.WriteFile(t, root, ".claude/worktrees/w1/QUICKCONTEXT.md", "last-synced: 2020-01-01\n")
+		testutil.WriteFile(t, root, "sub/.git/INFO.md", "freshness: 2020-01-01\n")
+
+		var out bytes.Buffer
+		code := runFreshness(&Context{Root: root, Stdout: &out, Stderr: &out}, nil)
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, out.String())
+		}
+		if !strings.Contains(out.String(), "Checked 1 docs with currency markers (freshness:/last-synced:), 0 stale") {
+			t.Errorf("unexpected output:\n%s", out.String())
+		}
+	})
+
+	t.Run("configured path excludes skip submodules and worktrees without skipping siblings", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "tier = 2\nsource_exclude_dirs = node_modules vendor/dapple/ rig/pins/\n")
+		testutil.WriteFile(t, root, "README.md", "freshness: 2026-12-07\n")
+		testutil.WriteFile(t, root, "vendor/dapple/QUICKCONTEXT.md", "last-synced: 2020-01-01\n")
+		testutil.WriteFile(t, root, "rig/pins/wt1/QUICKCONTEXT.md", "last-synced: 2020-01-01\n")
+		testutil.WriteFile(t, root, "rig/README.md", "freshness: 2020-01-01\n")
+		testutil.WriteFile(t, root, "vendor/local/README.md", "freshness: 2020-01-01\n")
+
+		var out bytes.Buffer
+		code := runFreshness(&Context{Root: root, Stdout: &out, Stderr: &out}, nil)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out.String())
+		}
+		got := out.String()
+		if strings.Contains(got, "vendor/dapple") || strings.Contains(got, "rig/pins") {
+			t.Errorf("excluded paths leaked into freshness output:\n%s", got)
+		}
+		if !strings.Contains(got, "./rig/README.md") || !strings.Contains(got, "./vendor/local/README.md") {
+			t.Errorf("expected non-excluded siblings to be flagged:\n%s", got)
+		}
+		if !strings.Contains(got, "Checked 3 docs with currency markers (freshness:/last-synced:), 2 stale") {
+			t.Errorf("unexpected summary:\n%s", got)
+		}
+	})
+
+	t.Run("subdirectory workdir still honors repo-relative path excludes", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "tier = 2\nsource_exclude_dirs = rig/pins/\n")
+		testutil.WriteFile(t, root, "rig/README.md", "freshness: 2026-12-07\n")
+		testutil.WriteFile(t, root, "rig/pins/wt1/STALE.md", "freshness: 2020-01-01\n")
+
+		var out bytes.Buffer
+		code := runFreshness(&Context{Root: root, Dir: filepath.Join(root, "rig"), Stdout: &out, Stderr: &out}, nil)
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, out.String())
+		}
+		if !strings.Contains(out.String(), "Checked 1 docs with currency markers (freshness:/last-synced:), 0 stale") {
+			t.Errorf("unexpected output:\n%s", out.String())
+		}
+	})
+}

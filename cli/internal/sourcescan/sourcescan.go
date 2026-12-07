@@ -197,15 +197,53 @@ func (f Filter) excludesOperand(op string) bool {
 	if p == "." {
 		return false
 	}
+	tails := pathTails(p)
+	return slices.ContainsFunc(f.ExcludeDirs, func(pat string) bool {
+		return slices.ContainsFunc(tails, func(tail string) bool { return fnmatch(dirPattern(pat), tail) })
+	})
+}
+
+// MatchesExcludedDir reports whether a directory at repo-relative path rel
+// matches any pattern in patterns (typically Scope.ExcludeDirs).
+//
+// Single-segment patterns (no "/" after trimming leading "./" and trailing "/")
+// match the directory's base name anywhere in the tree (e.g. "vendor", "gen*",
+// ".git", ".claude"). Multi-segment patterns (containing "/", e.g.
+// "vendor/dapple/" or "rig/pins/") match rel or any slash-aligned tail of rel
+// via fnmatch, so submodules and gitignored worktrees can be excluded by path
+// without substring false positives.
+func MatchesExcludedDir(patterns []string, rel string) bool {
+	rel = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(rel)), "./")
+	if rel == "" || rel == "." {
+		return false
+	}
+	name := path.Base(rel)
+	var tails []string
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		pat := strings.TrimPrefix(dirPattern(p), "./")
+		if pat == "" || pat == "." {
+			return false
+		}
+		if !strings.Contains(pat, "/") {
+			return fnmatch(pat, name)
+		}
+		if tails == nil {
+			tails = pathTails(rel)
+		}
+		return slices.ContainsFunc(tails, func(tail string) bool {
+			return fnmatch(pat, tail)
+		})
+	})
+}
+
+func pathTails(p string) []string {
 	tails := []string{p}
 	for i := 0; i+1 < len(p); i++ {
 		if p[i] == '/' && p[i+1] != '/' {
 			tails = append(tails, p[i+1:])
 		}
 	}
-	return slices.ContainsFunc(f.ExcludeDirs, func(pat string) bool {
-		return slices.ContainsFunc(tails, func(tail string) bool { return fnmatch(dirPattern(pat), tail) })
-	})
+	return tails
 }
 
 // dirPattern drops an --exclude-dir pattern's trailing slashes.

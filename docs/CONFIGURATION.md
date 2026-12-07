@@ -88,7 +88,7 @@ copy of `ci-check.sh` / `pre-commit.sh` does not (`rebar check` says so).
 | `contracts_dir` | `REBAR_CONTRACTS_DIR` | `architecture` | Every contract check, the registry, the steward. Holds `CONTRACT-*.md`, `CONTRACT-REGISTRY.md` and `.state/`. Other design docs can stay in `architecture/` either way. |
 | `source_dirs` | — | `src internal cmd client packages lib app` | check-todos, check-contract-headers. Directories that don't exist are skipped. |
 | `source_extensions` | `CONTRACT_EXTENSIONS` (headers only) | `go ts tsx js py rs jsx` | check-todos, check-contract-refs, check-contract-headers |
-| `source_exclude_dirs` | — | `node_modules vendor dist` | check-todos, check-contract-refs, check-registry. Matched as directory **names** anywhere in the tree, never as substrings. `.git` and `.claude` are always skipped. |
+| `source_exclude_dirs` | — | `node_modules vendor dist` | check-todos, check-contract-refs, check-registry, check-freshness, audit. Single-name entries match directory **names** anywhere in the tree (never substrings); `check-freshness` and `audit` also match path entries such as `vendor/dapple/` or `rig/pins/`. `.git` and `.claude` are always skipped. |
 | `freshness_max_days` | — | `14` | check-freshness: days before a `freshness:` / `last-synced:` marker counts as stale. |
 
 ## Contract namespace

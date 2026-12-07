@@ -46,7 +46,8 @@ func runFreshness(ctx *Context, args []string) int {
 	today := dayOf(now())
 	stale, total, unmarked := 0, 0, 0
 	w := ctx.Stdout
-	for _, f := range markdownFiles(ctx.WorkDir()) {
+	excludeDirs := sourcescan.ScopeFor(ctx.Root).ExcludeDirs
+	for _, f := range markdownFiles(ctx.Root, ctx.WorkDir(), excludeDirs) {
 		if strings.HasPrefix(f.Display, "./templates/") {
 			continue
 		}
@@ -109,15 +110,11 @@ func firstMarkerDate(data []byte, re *regexp.Regexp) string {
 	return string(m[len(m)-len("YYYY-MM-DD"):])
 }
 
-// markdownFiles lists what the script's
-//
-//	find . -name "*.md" -not -path "./.git/*" -not -path "*/node_modules/*" -type f
-//
-// lists, below dir, in lexical order (find lists directory order): regular
-// files named *.md, not under the top-level .git or any node_modules.
-// Symbolic links are neither listed nor followed. Display is the path as
-// find prints it (./docs/a.md).
-func markdownFiles(dir string) []sourcescan.File {
+// markdownFiles lists regular *.md files below dir in lexical order, skipping
+// directories matched by excludeDirs (from .rebarrc source_exclude_dirs plus
+// .git and .claude). Symbolic links are neither listed nor followed. Display
+// is the path relative to dir (./docs/a.md).
+func markdownFiles(root, dir string, excludeDirs []string) []sourcescan.File {
 	var files []sourcescan.File
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -131,8 +128,13 @@ func markdownFiles(dir string) []sourcescan.File {
 		}
 		rel, _ := filepath.Rel(dir, p)
 		if d.IsDir() {
-			// Nothing below these is listed.
-			if rel == ".git" || d.Name() == "node_modules" {
+			excludeRel := rel
+			if root != "" && root != dir {
+				if r, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(r, "..") {
+					excludeRel = r
+				}
+			}
+			if sourcescan.MatchesExcludedDir(excludeDirs, excludeRel) {
 				return fs.SkipDir
 			}
 			return nil
@@ -141,9 +143,6 @@ func markdownFiles(dir string) []sourcescan.File {
 			return nil
 		}
 		display := "./" + filepath.ToSlash(rel)
-		if strings.HasPrefix(display, "./.git/") || strings.Contains(display, "/node_modules/") {
-			return nil
-		}
 		files = append(files, sourcescan.File{Display: display, Path: p})
 		return nil
 	})

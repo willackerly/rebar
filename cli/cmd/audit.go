@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	rebarchecks "github.com/willackerly/rebar/cli/internal/checks"
 	"github.com/willackerly/rebar/cli/internal/config"
+	"github.com/willackerly/rebar/cli/internal/sourcescan"
 )
 
 var (
@@ -391,13 +394,70 @@ func countGlob(pattern string) int {
 	return len(matches)
 }
 
-func countContractHeaders(root string) int {
-	cmd := exec.Command("grep", "-rl", "CONTRACT:", "--include=*.go", "--include=*.ts", "--include=*.tsx", "--include=*.py", "--include=*.rs", "--include=*.js", root)
-	out, _ := cmd.Output()
-	if len(out) == 0 {
-		return 0
+var (
+	auditHeaderGlobs = []string{"*.go", "*.ts", "*.tsx", "*.py", "*.rs", "*.js", "*.mjs"}
+	auditTestGlobs   = []string{"*.test.*", "*_test.*", "*.spec.*"}
+	skippedTestRE    = regexp.MustCompile(`\.skip\(|\.skip\b|xit\(|xdescribe\(|xtest\(`)
+)
+
+// countMatchingFiles counts regular files under root whose base name matches
+// one of nameGlobs and whose contents satisfy match, honoring .rebarrc
+// source_exclude_dirs (plus .git and .claude).
+func countMatchingFiles(root string, nameGlobs []string, match func([]byte) bool) int {
+	excludeDirs := sourcescan.ScopeFor(root).ExcludeDirs
+	walkRoot := root
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		walkRoot = real
 	}
-	return len(strings.Split(strings.TrimSpace(string(out)), "\n"))
+	count := 0
+	_ = filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() && p != walkRoot {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if p == walkRoot {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		rel, _ := filepath.Rel(walkRoot, p)
+		if d.IsDir() {
+			if sourcescan.MatchesExcludedDir(excludeDirs, rel) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !matchesAnyGlob(nameGlobs, d.Name()) {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		if match(data) {
+			count++
+		}
+		return nil
+	})
+	return count
+}
+
+func matchesAnyGlob(globs []string, name string) bool {
+	for _, g := range globs {
+		if sourcescan.Match(g, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func countContractHeaders(root string) int {
+	return countMatchingFiles(root, auditHeaderGlobs, func(data []byte) bool {
+		return bytes.Contains(data, []byte("CONTRACT:"))
+	})
 }
 
 func countAgentRoles(root string) int {
@@ -442,20 +502,7 @@ func extractDateFromFile(root, rel string) string {
 }
 
 func countSkippedTests(root string) int {
-	cmd := exec.Command("grep", "-rl", "-E", `\.skip\(|\.skip\b|xit\(|xdescribe\(|xtest\(`, "--include=*.test.*", "--include=*_test.*", "--include=*.spec.*", root)
-	out, _ := cmd.Output()
-	if len(out) == 0 {
-		return 0
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	// Filter out node_modules and .claude
-	count := 0
-	for _, l := range lines {
-		if !strings.Contains(l, "node_modules") && !strings.Contains(l, ".claude/worktrees") {
-			count++
-		}
-	}
-	return count
+	return countMatchingFiles(root, auditTestGlobs, skippedTestRE.Match)
 }
 
 func scoreChecks(checks []checkResult) int {

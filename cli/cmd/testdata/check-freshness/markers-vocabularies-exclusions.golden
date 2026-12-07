@@ -5,10 +5,9 @@ STALE (20 days): ./docs/deep/both.md — freshness: {{ago:20}}
 STALE (100 days): ./docs/old.md — last-synced: {{ago:100}}
 STALE (15 days): ./edge15.md — freshness: {{ago:15}}
 STALE (30 days): ./stale.md — freshness: {{ago:30}}
-STALE (300 days): ./sub/.git/w.md — freshness: {{ago:300}}
 STALE (300 days): ./sub/templates/t.md — freshness: {{ago:300}}
 
-Checked 14 docs with currency markers (freshness:/last-synced:), 9 stale (>14 days).
+Checked 13 docs with currency markers (freshness:/last-synced:), 8 stale (>14 days).
 3 .md file(s) carry no currency marker at all — unchecked, not verified.
 
 Stale docs may contain outdated status claims.

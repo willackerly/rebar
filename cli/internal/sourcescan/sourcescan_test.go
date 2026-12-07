@@ -191,6 +191,42 @@ func TestFilterExcludeDirPatterns(t *testing.T) {
 	}
 }
 
+func TestMatchesExcludedDir(t *testing.T) {
+	cases := []struct {
+		patterns []string
+		rel      string
+		want     bool
+	}{
+		// Single-segment patterns match directory names anywhere, never substrings.
+		{[]string{"vendor", ".git", ".claude"}, "vendor", true},
+		{[]string{"vendor", ".git", ".claude"}, "a/vendor", true},
+		{[]string{"vendor", ".git", ".claude"}, "vendor_docs", false},
+		{[]string{"vendor", ".git", ".claude"}, "sub/.git", true},
+		{[]string{"vendor", ".git", ".claude"}, "a/.claude", true},
+		{[]string{"gen*"}, "generated", true},
+		{[]string{"gen*"}, "a/gen2", true},
+		{[]string{"vendor/"}, "vendor", true},
+		// Multi-segment patterns match path or slash-aligned tail (trailing/leading ./ trimmed).
+		{[]string{"vendor/dapple/", "rig/pins/"}, "vendor", false},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "vendor/dapple", true},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "vendor/other", false},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "rig", false},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "rig/pins", true},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "rig/pins_backup", false},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "sub/rig/pins", true},
+		{[]string{"vendor/dapple/", "rig/pins/"}, "myrig/pins", false},
+		{[]string{"./rig/pins/"}, "rig/pins", true},
+		// Root and empty patterns never exclude.
+		{[]string{".", "", "*"}, ".", false},
+		{[]string{".", ""}, "src", false},
+	}
+	for _, tc := range cases {
+		if got := MatchesExcludedDir(tc.patterns, tc.rel); got != tc.want {
+			t.Errorf("MatchesExcludedDir(%q, %q) = %v, want %v", tc.patterns, tc.rel, got, tc.want)
+		}
+	}
+}
+
 func TestTextPart(t *testing.T) {
 	text := []byte(strings.Repeat("line\n", BinaryBlock))
 	for _, tc := range []struct {
