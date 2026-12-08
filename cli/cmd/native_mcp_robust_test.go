@@ -59,7 +59,7 @@ func TestMCPStdioRobustness(t *testing.T) {
 	send(big[8<<20:])
 	for _, tc := range []struct{ send, want string }{
 		{`{"jsonrpc":"2.0","method":"ping","id":2}`, `{"jsonrpc":"2.0","id":2,"result":{}}`},
-		{mcpInit[:len(mcpInit)-2] + `3}`, `{"jsonrpc":"2.0","id":3,"error":{"code":-32600,"message":"duplicate \"initialize\" received"}}`},
+		{mcpInit[:len(mcpInit)-2] + `3}`, `{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"duplicate \"initialize\" received"}}`},
 		{`{"jsonrpc":"2.0","method":"ping","id":4,"params":{"x":` + strings.Repeat("[", 1500) + strings.Repeat("]", 1500) + `}}`, `{"jsonrpc":"2.0","id":4,"error":{"code":-32700,"message":"Parse error: JSON nested too deeply"}}`},
 		{`{"jsonrpc":"2.0","method":"resources/read","params":{"uri":"ask://memory/pct%25zz:architect"},"id":5}`, `"text":"pct memory\n"`},
 		{`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"ask_pct%zz_architect","arguments":{"question":"q"}},"id":6}`, `answer from pct%zz: --question -- architect q`},
