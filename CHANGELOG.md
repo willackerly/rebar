@@ -22,6 +22,14 @@ _Nothing yet._
 
 ---
 
+## v4.0.1 — 2026-12-08
+
+- **Configurable contract filename prefix (#67):** Added `contract_prefix` in `.rebarrc` and `REBAR_CONTRACT_PREFIX` env override (defaults to `CONTRACT-`; supports `""` for unprefixed `<ID>.<MAJOR>.<MINOR>.md` or custom prefixes like `SPEC-`) across all checks, Steward, integrity scanner, Cold Start, `rebar audit`, `rebar context`, `rebar contract`, and `rebar run compute-registry`.
+- **Source exclusions & `.mjs` scanning (`2136fc0`):** Honored `source_exclude_dirs` in freshness/audit and scanned `*.mjs` contract headers.
+- **Dependency updates (#65, #66):** Bumped `github.com/modelcontextprotocol/go-sdk` to `v1.9.0`, `github.com/spf13/pflag` to `v1.1.0`, and `actions/setup-go` to `7.1.0`.
+
+---
+
 ## v4.0.0 — 2026-11-19
 
 **rebar 4.0** is a major release: rebar is now a single Go binary per
