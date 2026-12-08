@@ -205,17 +205,19 @@ func resolveOwnerRepoPath(name string) (string, error) {
 }
 
 // listOwnerVersions scans the owner repo's contracts dir (its own
-// .rebarrc contracts_dir, default architecture/) for
-// CONTRACT-<id>.<ver>.md files and returns sorted semver strings.
+// .rebarrc contracts_dir, default architecture/) using its configured
+// contract_prefix (default CONTRACT-) for <prefix><id>.<ver>.md files
+// and returns sorted semver strings.
 func listOwnerVersions(ownerPath, contractID string) ([]string, error) {
 	archDir := filepath.Join(ownerPath, config.ContractsDirFor(ownerPath))
-	pattern := fmt.Sprintf("CONTRACT-%s.*.md", contractID)
+	prefix := config.ContractPrefixFor(ownerPath)
+	pattern := fmt.Sprintf("%s%s.*.md", prefix, contractID)
 	matches, err := filepath.Glob(filepath.Join(archDir, pattern))
 	if err != nil {
 		return nil, err
 	}
 
-	verRE := regexp.MustCompile(`^CONTRACT-` + regexp.QuoteMeta(contractID) + `\.(\d+\.\d+(?:\.\d+)?)\.md$`)
+	verRE := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix+contractID) + `\.(\d+\.\d+(?:\.\d+)?)\.md$`)
 	var versions []string
 	for _, m := range matches {
 		base := filepath.Base(m)
@@ -295,7 +297,8 @@ func runDriftCheck(cmd *cobra.Command, args []string) error {
 		}
 		versions, err := listOwnerVersions(ownerPath, e.ContractID)
 		if err != nil || len(versions) == 0 {
-			results = append(results, driftResult{Entry: e, Status: "removed", Detail: "no CONTRACT-" + e.ContractID + ".*.md in owner repo"})
+			ownerPrefix := config.ContractPrefixFor(ownerPath)
+			results = append(results, driftResult{Entry: e, Status: "removed", Detail: "no " + ownerPrefix + e.ContractID + ".*.md in owner repo"})
 			if rankStatus("removed") > rankStatus(worstStatus) {
 				worstStatus = "removed"
 			}
@@ -469,9 +472,13 @@ func findUpstreamForExtension(consumesPath, extPath string) (string, error) {
 	defer f.Close()
 
 	extName := filepath.Base(extPath)
-	// Strip the .md and the version suffix to make matching forgiving:
+	prefix := config.DefaultContractPrefix
+	if cfg != nil && cfg.RepoRoot != "" {
+		prefix = config.ContractPrefixFor(cfg.RepoRoot)
+	}
+	// Strip the prefix, .md and the version suffix to make matching forgiving:
 	// CONTRACT-C2-AGENTS-MYRBAC.1.0.md → C2-AGENTS-MYRBAC
-	idMatch := regexp.MustCompile(`^CONTRACT-(.+?)\.\d+\.\d+(?:\.\d+)?\.md$`).FindStringSubmatch(extName)
+	idMatch := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `(.+?)\.\d+\.\d+(?:\.\d+)?\.md$`).FindStringSubmatch(extName)
 	idStripped := extName
 	if idMatch != nil {
 		idStripped = idMatch[1]

@@ -45,12 +45,38 @@ func NormDir(d string) string {
 	return d
 }
 
+// emptyPrefixContractRE matches a versioned contract filename when
+// contract_prefix is empty: <ID>.<MAJOR>.<MINOR>[.<PATCH>].md where ID is
+// non-empty and does not start with a dot.
+var emptyPrefixContractRE = regexp.MustCompile(`^[^.].*\.[0-9]+\.[0-9]+(\.[0-9]+)?\.md$`)
+
+// MatchName reports whether a directory entry name matches the contract
+// filename convention for prefix:
+//   - when prefix is non-empty (default "CONTRACT-"): <prefix>*.md
+//   - when prefix is empty (""): <ID>.<MAJOR>.<MINOR>[.<PATCH>].md,
+//     excluding dotfiles, index/template/non-contract files, and companions.
+func MatchName(name, prefix string) bool {
+	if prefix != "" {
+		return len(name) >= len(prefix+".md") && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".md")
+	}
+	if strings.HasPrefix(name, ".") || IsIndex(name) || IsCompanion(name) {
+		return false
+	}
+	return emptyPrefixContractRE.MatchString(name)
+}
+
 // List returns the names in dir that the scripts' glob
 // "$dir"/CONTRACT-*.md matches, in byte order (bash sorts a glob by the
 // locale's collation, which is byte order in the C locale). Entries of any
 // type are listed, as the glob lists them; callers check for regular
 // files. A missing directory lists nothing.
 func List(dir string) []string {
+	return ListWithPrefix(dir, config.DefaultContractPrefix)
+}
+
+// ListWithPrefix returns the names in dir matching prefix in byte order
+// (see MatchName). A missing directory lists nothing.
+func ListWithPrefix(dir, prefix string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -58,21 +84,37 @@ func List(dir string) []string {
 	var names []string
 	for _, e := range entries {
 		n := e.Name()
-		if len(n) >= len("CONTRACT-.md") && strings.HasPrefix(n, "CONTRACT-") && strings.HasSuffix(n, ".md") {
+		if MatchName(n, prefix) {
 			names = append(names, n)
 		}
 	}
 	return names
 }
 
-// IsIndex reports whether a CONTRACT-*.md name is one of the files that
-// live beside the contracts without being one: the templates, the registry
-// (and its template) and the gap tracker.
+// IsIndex reports whether a file name is one of the index, template, or
+// non-contract files that live beside the contracts without being one:
+// the templates, the registry (and its template), the gap tracker, and
+// common prose docs (README.md, DESIGN.md).
 func IsIndex(name string) bool {
 	switch name {
 	case "CONTRACT-TEMPLATE.md", "CONTRACT-SEAM-TEMPLATE.md", "CONTRACT-REGISTRY.md",
-		"CONTRACT-REGISTRY.template.md", "CONTRACT-GAPS.md":
+		"CONTRACT-REGISTRY.template.md", "CONTRACT-GAPS.md",
+		"TEMPLATE.md", "SEAM-TEMPLATE.md", "REGISTRY.md",
+		"REGISTRY.template.md", "GAPS.md",
+		"README.md", "DESIGN.md":
 		return true
+	}
+	return false
+}
+
+// IsIndexWithPrefix reports whether name is an index, template, or
+// non-contract file, including prefixed variants such as <prefix>TEMPLATE.md.
+func IsIndexWithPrefix(name, prefix string) bool {
+	if IsIndex(name) {
+		return true
+	}
+	if prefix != "" && strings.HasPrefix(name, prefix) {
+		return IsIndex(strings.TrimPrefix(name, prefix))
 	}
 	return false
 }
@@ -93,7 +135,12 @@ var (
 // do: <ID>.<major>.<minor>, else <ID>.<major> (minor 0), else the whole
 // stem is the ID (version 1.0). The numbers keep their digits as written.
 func ParseName(name string) (id, major, minor string) {
-	stem := strings.TrimSuffix(strings.TrimPrefix(name, "CONTRACT-"), ".md")
+	return ParseNameWithPrefix(name, config.DefaultContractPrefix)
+}
+
+// ParseNameWithPrefix is ParseName for a configurable filename prefix.
+func ParseNameWithPrefix(name, prefix string) (id, major, minor string) {
+	stem := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".md")
 	if m := idMajorMinorRE.FindStringSubmatch(stem); m != nil {
 		return m[1], m[2], m[3]
 	}

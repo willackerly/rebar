@@ -83,6 +83,76 @@ func TestListAndNames(t *testing.T) {
 	}
 }
 
+func TestListAndNamesWithPrefix(t *testing.T) {
+	t.Run("empty prefix matches semver contracts and excludes non-contracts", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, n := range []string{
+			"PARTNER-TOPOLOGY.1.0.md",
+			"S1-API.2.1.md",
+			"C1-AGENTS.1.2.3.md",
+			"S1.FOO.1.0.md",
+			"CONTRACT-TEMPLATE.md",
+			"CONTRACT-SEAM-TEMPLATE.md",
+			"CONTRACT-REGISTRY.md",
+			"CONTRACT-REGISTRY.template.md",
+			"CONTRACT-GAPS.md",
+			"README.md",
+			"DESIGN.md",
+			"OVERVIEW.md",
+			"PARTNER-TOPOLOGY.1.0.impl.md",
+			".hidden.1.0.md",
+			"1.0.md",
+			"v1.0.md",
+			"notes.txt",
+		} {
+			testutil.WriteFile(t, dir, n, "x\n")
+		}
+		want := []string{"C1-AGENTS.1.2.3.md", "PARTNER-TOPOLOGY.1.0.md", "S1-API.2.1.md", "S1.FOO.1.0.md"}
+		if got := ListWithPrefix(dir, ""); !slices.Equal(got, want) {
+			t.Fatalf("ListWithPrefix(empty) = %q, want %q", got, want)
+		}
+
+		for name, wantParts := range map[string][3]string{
+			"PARTNER-TOPOLOGY.1.0.md": {"PARTNER-TOPOLOGY", "1", "0"},
+			"S1-API.2.1.md":           {"S1-API", "2", "1"},
+			"C1-AGENTS.1.2.3.md":      {"C1-AGENTS.1", "2", "3"},
+		} {
+			id, major, minor := ParseNameWithPrefix(name, "")
+			if got := [3]string{id, major, minor}; got != wantParts {
+				t.Errorf("ParseNameWithPrefix(%q, \"\") = %q, want %q", name, got, wantParts)
+			}
+		}
+	})
+
+	t.Run("custom prefix SPEC-", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, n := range []string{
+			"SPEC-S1-API.1.0.md",
+			"SPEC-TEMPLATE.md",
+			"CONTRACT-S1-OLD.1.0.md",
+			"PARTNER-TOPOLOGY.1.0.md",
+			"README.md",
+			"DESIGN.md",
+		} {
+			testutil.WriteFile(t, dir, n, "x\n")
+		}
+		want := []string{"SPEC-S1-API.1.0.md", "SPEC-TEMPLATE.md"}
+		if got := ListWithPrefix(dir, "SPEC-"); !slices.Equal(got, want) {
+			t.Fatalf("ListWithPrefix(SPEC-) = %q, want %q", got, want)
+		}
+		if !IsIndexWithPrefix("SPEC-TEMPLATE.md", "SPEC-") || !IsIndexWithPrefix("SPEC-REGISTRY.md", "SPEC-") {
+			t.Error("IsIndexWithPrefix should recognize prefixed template/registry")
+		}
+		if IsIndexWithPrefix("SPEC-S1-API.1.0.md", "SPEC-") {
+			t.Error("IsIndexWithPrefix should not match a contract")
+		}
+		id, major, minor := ParseNameWithPrefix("SPEC-S1-API.2.1.md", "SPEC-")
+		if id != "S1-API" || major != "2" || minor != "1" {
+			t.Errorf("ParseNameWithPrefix = %q %q %q, want S1-API 2 1", id, major, minor)
+		}
+	})
+}
+
 func TestReferences(t *testing.T) {
 	m := Marker
 	for text, want := range map[string]string{

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/willackerly/rebar/cli/internal/config"
+	"github.com/willackerly/rebar/cli/internal/contracts"
 )
 
 var contextCmd = &cobra.Command{
@@ -99,25 +100,35 @@ func runContext(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("unknown role %q — available: %s, session-start", role, strings.Join(available, ", "))
 	}
 
-	// Role patterns name the default contracts dir; branch contract patterns
-	// already name the configured one, so only the former are rewritten.
-	patterns := withContractsDirAll(rolePatterns)
+	// Role patterns name the default contracts dir and CONTRACT- prefix;
+	// branch contract patterns already name the configured ones, so only
+	// the former are rewritten.
+	contractsDir := config.ContractsDirFor(cfg.RepoRoot)
+	contractPrefix := config.ContractPrefixFor(cfg.RepoRoot)
+	type contextPattern struct {
+		glob       string
+		isContract bool
+	}
+	patterns := make([]contextPattern, 0, len(rolePatterns))
+	for _, p := range rolePatterns {
+		g, isC := rewriteContractPattern(p, contractsDir, contractPrefix)
+		patterns = append(patterns, contextPattern{glob: g, isContract: isC})
+	}
 
 	// For developer role, also include contracts for files changed on current branch
 	if role == "developer" {
-		branchContracts := findBranchContracts()
-		if len(branchContracts) > 0 {
-			patterns = append(patterns, branchContracts...)
+		for _, bc := range findBranchContracts() {
+			patterns = append(patterns, contextPattern{glob: bc, isContract: true})
 		}
 	}
 
 	printed := 0
-	for _, pattern := range patterns {
-		fullPattern := filepath.Join(cfg.RepoRoot, pattern)
+	for _, pat := range patterns {
+		fullPattern := filepath.Join(cfg.RepoRoot, pat.glob)
 		matches, err := filepath.Glob(fullPattern)
 		if err != nil || len(matches) == 0 {
 			// Try as a literal file
-			path := filepath.Join(cfg.RepoRoot, pattern)
+			path := filepath.Join(cfg.RepoRoot, pat.glob)
 			if _, err := os.Stat(path); err == nil {
 				matches = []string{path}
 			} else {
@@ -128,12 +139,21 @@ func runContext(cmd *cobra.Command, args []string) error {
 		sort.Strings(matches)
 		for _, path := range matches {
 			relPath, _ := filepath.Rel(cfg.RepoRoot, path)
+			base := filepath.Base(relPath)
 
 			// Skip template files, state files, and non-text
 			if strings.Contains(relPath, ".state/") ||
 				strings.HasSuffix(relPath, ".template.md") ||
-				strings.HasPrefix(filepath.Base(relPath), ".") {
+				strings.HasPrefix(base, ".") {
 				continue
+			}
+			if pat.isContract {
+				if contractPrefix == "" && !contracts.MatchName(base, "") {
+					continue
+				}
+				if contracts.IsIndexWithPrefix(base, contractPrefix) {
+					continue
+				}
 			}
 
 			content, err := os.ReadFile(path)
@@ -171,6 +191,19 @@ func runContext(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// rewriteContractPattern rewrites a roleFiles pattern under the default
+// contracts dir and default CONTRACT- prefix to the project's configured
+// contracts_dir and contract_prefix. Returns the rewritten pattern and
+// whether it represents a contract-file glob.
+func rewriteContractPattern(p, contractsDir, contractPrefix string) (string, bool) {
+	defPrefix := config.DefaultContractsDir + "/" + config.DefaultContractPrefix
+	if strings.HasPrefix(p, defPrefix) {
+		rest := strings.TrimPrefix(p, defPrefix)
+		return contractsDir + "/" + contractPrefix + rest, true
+	}
+	return withContractsDir(p), false
+}
+
 // findBranchContracts finds CONTRACT: references in files changed on the current branch.
 func findBranchContracts() []string {
 	// Get files changed on current branch vs main
@@ -185,6 +218,7 @@ func findBranchContracts() []string {
 
 	namespace := config.ContractNamespace(cfg.RepoRoot)
 	contractsDir := config.ContractsDirFor(cfg.RepoRoot)
+	contractPrefix := config.ContractPrefixFor(cfg.RepoRoot)
 	contracts := map[string]bool{}
 	for _, file := range strings.Split(diff, "\n") {
 		file = strings.TrimSpace(file)
@@ -228,7 +262,7 @@ func findBranchContracts() []string {
 				// The contract ID (the C1-BLOBSTORE portion of C1-BLOBSTORE.2.1)
 				// as a glob under the contracts dir.
 				id := strings.Split(ref, ".")[0]
-				pattern := filepath.ToSlash(filepath.Join(contractsDir, "CONTRACT-"+id+"*.md"))
+				pattern := filepath.ToSlash(filepath.Join(contractsDir, contractPrefix+id+"*.md"))
 				contracts[pattern] = true
 			}
 		}

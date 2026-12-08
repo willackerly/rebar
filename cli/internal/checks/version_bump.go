@@ -41,6 +41,7 @@ var pendingEntry = regexp.MustCompile(`^- \*\*status:\*\* pending`)
 
 func runVersionBump(ctx *Context, args []string) int {
 	contractsDir := contracts.Dir(ctx.Root)
+	contractPrefix := config.ContractPrefixFor(ctx.Root)
 	top, code := gitx.Run(ctx.WorkDir(), nil, "rev-parse", "--show-toplevel")
 	if code != 0 {
 		return 0
@@ -59,14 +60,26 @@ func runVersionBump(ctx *Context, args []string) int {
 		return code // set -e and pipefail end the script with git's status
 	}
 	// The script's awk: renames whose old and new paths (split on blanks, as
-	// awk fields) both start with <contracts_dir>/CONTRACT- and end in .md.
-	prefix := contractsDir + "/CONTRACT-"
+	// awk fields) both start with <contracts_dir>/<contract_prefix> and end in .md.
+	prefix := contractsDir + "/" + contractPrefix
+	isContractRenamePath := func(p string) bool {
+		if !strings.HasPrefix(p, prefix) || !strings.HasSuffix(p, ".md") {
+			return false
+		}
+		if contractPrefix == "" {
+			rest := strings.TrimPrefix(p, prefix)
+			if strings.Contains(rest, "/") {
+				return false
+			}
+			return contracts.MatchName(rest, "")
+		}
+		return true
+	}
 	var renames [][2]string
 	for _, line := range textLines([]byte(out)) {
 		f := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' })
 		if len(f) < 3 || !strings.HasPrefix(f[0], "R") ||
-			!strings.HasPrefix(f[1], prefix) || !strings.HasPrefix(f[2], prefix) ||
-			!strings.HasSuffix(f[1], ".md") || !strings.HasSuffix(f[2], ".md") {
+			!isContractRenamePath(f[1]) || !isContractRenamePath(f[2]) {
 			continue
 		}
 		renames = append(renames, [2]string{f[1], f[2]})
@@ -90,8 +103,8 @@ func runVersionBump(ctx *Context, args []string) int {
 
 	var entries strings.Builder
 	for _, r := range renames {
-		oldID, oldVer := contractPathVersion(r[0])
-		newID, newVer := contractPathVersion(r[1])
+		oldID, oldVer := contractPathVersion(r[0], contractPrefix)
+		newID, newVer := contractPathVersion(r[1], contractPrefix)
 		if oldID != newID || newID == "" {
 			continue // renamed to another contract, not a version bump
 		}
@@ -137,11 +150,11 @@ func runVersionBump(ctx *Context, args []string) int {
 }
 
 // contractPathVersion is parse_contract_path: the id and version of
-// <dir>/CONTRACT-<id>.<MAJOR>.<MINOR>[.<PATCH>].md, both "" when the name
+// <dir>/<prefix><id>.<MAJOR>.<MINOR>[.<PATCH>].md, both "" when the name
 // does not end in a version. The id joins the fields before the version
 // with dots, as the script's awk does (skipping the dot after an empty
 // leading field).
-func contractPathVersion(p string) (id, version string) {
+func contractPathVersion(p, contractPrefix string) (id, version string) {
 	base := p
 	if i := strings.LastIndexByte(base, '/'); i >= 0 {
 		base = base[i+1:]
@@ -149,7 +162,7 @@ func contractPathVersion(p string) (id, version string) {
 	if base != ".md" {
 		base = strings.TrimSuffix(base, ".md")
 	}
-	base = strings.TrimPrefix(base, "CONTRACT-")
+	base = strings.TrimPrefix(base, contractPrefix)
 	f := strings.Split(base, ".")
 	n := len(f)
 	if base == "" || n < 2 || !allDigits(f[n-1]) || !allDigits(f[n-2]) {

@@ -34,13 +34,14 @@ func runJTBDPresence(ctx *Context, args []string) int {
 	}
 	tier := CheckTier(ctx.Root, "check-jtbd-presence")
 	dir := contracts.Dir(ctx.Root)
+	contractPrefix := config.ContractPrefixFor(ctx.Root)
 	archDir := ctx.Root + "/" + dir
 	if info, err := os.Stat(archDir); err != nil || !info.IsDir() {
 		fmt.Fprintf(w, "SKIP: no %s/ directory found.\n", dir)
 		return 0
 	}
 
-	latest := latestContracts(archDir)
+	latest := latestContracts(archDir, contractPrefix)
 	if latest == nil {
 		fmt.Fprintf(w, "OK: no contracts found in %s/ — nothing to check.\n", dir)
 		return 0
@@ -94,15 +95,16 @@ func runJTBDPresence(ctx *Context, args []string) int {
 // (major, minor) is highest per ID. Ties, as in the script's sort, go to
 // the file whose index line (ID, major, minor and name, tab-separated)
 // sorts last.
-func latestContracts(dir string) []string {
+func latestContracts(dir, prefix string) []string {
 	type entry struct{ id, major, minor, name string }
 	var entries []entry
-	for _, name := range contracts.List(dir) {
-		if !isRegular(dir+"/"+name) || contracts.IsCompanion(name) || strings.HasPrefix(name, "CONTRACT-REGISTRY") ||
-			name == "CONTRACT-TEMPLATE.md" || name == "CONTRACT-SEAM-TEMPLATE.md" || name == "CONTRACT-GAPS.md" {
+	for _, name := range contracts.ListWithPrefix(dir, prefix) {
+		if !isRegular(dir+"/"+name) || contracts.IsCompanion(name) ||
+			contracts.IsIndexWithPrefix(name, prefix) || strings.HasPrefix(name, "CONTRACT-REGISTRY") ||
+			(prefix != "" && strings.HasPrefix(name, prefix+"REGISTRY")) {
 			continue
 		}
-		id, major, minor := contracts.ParseName(name)
+		id, major, minor := contracts.ParseNameWithPrefix(name, prefix)
 		entries = append(entries, entry{id, major, minor, name})
 	}
 	if len(entries) == 0 {

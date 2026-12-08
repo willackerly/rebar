@@ -2,9 +2,11 @@ package ask
 
 import (
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/willackerly/rebar/cli/internal/config"
+	"github.com/willackerly/rebar/cli/internal/contracts"
 )
 
 // initRoles are the agents `ask init` creates.
@@ -127,10 +129,10 @@ func detectProjectContext() string {
 	add(isFile("DESIGN.md"), "- `DESIGN.md` (contract design philosophy)")
 	add(isFile("methodology.md"), "- `methodology.md` (contract methodology)")
 	if cdir := contractsDir(); isDir(cdir) {
-		matches, _ := filepath.Glob(cdir + "/CONTRACT-*.md")
+		prefix := config.ContractPrefixFor(".")
 		n := 0
-		for _, m := range matches {
-			if !strings.HasPrefix(filepath.Base(m), ".") {
+		for _, m := range contracts.ListWithPrefix(cdir, prefix) {
+			if !strings.HasPrefix(m, ".") && !contracts.IsIndexWithPrefix(m, prefix) && !contracts.IsCompanion(m) {
 				n++
 			}
 		}

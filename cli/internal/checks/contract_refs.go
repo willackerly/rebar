@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
 	"github.com/willackerly/rebar/cli/internal/sourcescan"
 )
@@ -19,6 +20,7 @@ func init() {
 func runContractRefs(ctx *Context, args []string) int {
 	scope := sourcescan.ScopeFor(ctx.Root)
 	archDir := contracts.Dir(ctx.Root)
+	contractPrefix := config.ContractPrefixFor(ctx.Root)
 	namespace := ContractNamespace(ctx)
 	if len(args) > 0 && args[0] != "" {
 		archDir = args[0]
@@ -50,7 +52,7 @@ func runContractRefs(ctx *Context, args []string) int {
 			continue
 		}
 		total++
-		expected := archDir + "/CONTRACT-" + ref + ".md"
+		expected := archDir + "/" + contractPrefix + ref + ".md"
 		if !ctx.isFile(expected) {
 			fmt.Fprintf(w, "BROKEN: %s:%s references %s%s\n", file, lineno, contracts.Marker, ref)
 			fmt.Fprintf(w, "        Expected: %s\n", expected)

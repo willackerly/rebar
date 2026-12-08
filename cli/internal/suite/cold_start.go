@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/willackerly/rebar/cli/internal/checks"
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
 	"github.com/willackerly/rebar/cli/internal/gitx"
 )
@@ -121,30 +121,27 @@ func summarize(output string) string {
 }
 
 // maturity is the script's maturity line: the declared Status: of each
-// CONTRACT-*.md in the contracts directory (not recursive; templates, the
+// contract file in the contracts directory (not recursive; templates, the
 // registry, gaps and companions skipped), counted by vocabulary word.
 func maturity(root, archDir string) string {
 	dir := archDir
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(root, dir)
 	}
-	entries, _ := os.ReadDir(dir)
+	prefix := config.ContractPrefixFor(root)
 	words := []string{"stub", "draft", "in-progress", "active", "verified", "superseded"}
 	counts := map[string]int{}
 	other, total, withStatus := 0, 0, 0
-	for _, e := range entries {
-		if ok, _ := path.Match("CONTRACT-*.md", e.Name()); !ok {
+	for _, name := range contracts.ListWithPrefix(dir, prefix) {
+		f := archDir + "/" + name
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			continue
 		}
-		f := archDir + "/" + e.Name()
-		if _, err := os.Stat(filepath.Join(dir, e.Name())); err != nil {
-			continue
-		}
-		if strings.Contains(f, "TEMPLATE") || strings.Contains(f, "REGISTRY") || strings.Contains(f, "GAPS") || strings.HasSuffix(f, ".impl.md") {
+		if contracts.IsIndexWithPrefix(name, prefix) || strings.Contains(f, "TEMPLATE") || strings.Contains(f, "REGISTRY") || strings.Contains(f, "GAPS") || strings.HasSuffix(f, ".impl.md") {
 			continue
 		}
 		total++
-		v := declaredStatus(filepath.Join(dir, e.Name()))
+		v := declaredStatus(filepath.Join(dir, name))
 		if v == "" {
 			continue
 		}

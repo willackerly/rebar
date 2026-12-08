@@ -50,6 +50,28 @@ func TestWithEnv(t *testing.T) {
 	}
 }
 
+func TestLookupEnvAndContractPrefixWithEnv(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, ".rebarrc"), []byte("contract_prefix = SPEC-\n"), 0o644)
+
+	WithEnv(&Env{Vars: []string{"REBAR_CONTRACT_PREFIX="}}, func() {
+		if v, ok := LookupEnv("REBAR_CONTRACT_PREFIX"); !ok || v != "" {
+			t.Fatalf("LookupEnv(present empty) = %q, %v; want \"\", true", v, ok)
+		}
+		if _, ok := LookupEnv("REBAR_ABSENT_KEY"); ok {
+			t.Fatal("LookupEnv(absent) = true, want false")
+		}
+		if got := ContractPrefixFor(root); got != "" {
+			t.Fatalf("ContractPrefixFor(REBAR_CONTRACT_PREFIX=\"\") = %q, want \"\"", got)
+		}
+	})
+	WithEnv(&Env{Vars: []string{}}, func() {
+		if got := ContractPrefixFor(root); got != "SPEC-" {
+			t.Fatalf("ContractPrefixFor(unset env) = %q, want SPEC-", got)
+		}
+	})
+}
+
 // Setenv/Getenv/Environ from a goroutine outside WithEnv while overrides
 // come and go must not panic (assignment to a nil map) or race: each call
 // sees either the process environment or one whole override. Run with

@@ -44,6 +44,57 @@ func TestContractsDirFor(t *testing.T) {
 	}
 }
 
+func TestContractPrefixFor(t *testing.T) {
+	cases := []struct {
+		name   string
+		rc     string
+		envSet bool
+		envVal string
+		want   string
+	}{
+		{"unset defaults to CONTRACT-", "tier = 1\n", false, "", "CONTRACT-"},
+		{"commented out defaults to CONTRACT-", "# contract_prefix = \"\"\n", false, "", "CONTRACT-"},
+		{"explicit empty double quotes", "contract_prefix = \"\"\n", false, "", ""},
+		{"explicit empty single quotes", "contract_prefix = ''\n", false, "", ""},
+		{"explicit empty bare", "contract_prefix =\n", false, "", ""},
+		{"explicit empty with comment", "contract_prefix =   # no prefix\n", false, "", ""},
+		{"custom unquoted", "contract_prefix = SPEC-\n", false, "", "SPEC-"},
+		{"custom double quoted", "contract_prefix = \"SPEC-\"\n", false, "", "SPEC-"},
+		{"custom single quoted", "contract_prefix = 'SPEC-'\n", false, "", "SPEC-"},
+		{"custom with comment", "contract_prefix = SPEC-  # custom\n", false, "", "SPEC-"},
+		{"first line wins", "contract_prefix = SPEC-\ncontract_prefix = OTHER-\n", false, "", "SPEC-"},
+		{"slash falls back to default", "contract_prefix = ../bad\n", false, "", "CONTRACT-"},
+		{"backslash falls back to default", "contract_prefix = foo\\bar\n", false, "", "CONTRACT-"},
+		{"env custom overrides rc empty", "contract_prefix = \"\"\n", true, "SPEC-", "SPEC-"},
+		{"env empty overrides rc custom", "contract_prefix = SPEC-\n", true, "", ""},
+		{"env empty overrides default", "tier = 1\n", true, "", ""},
+		{"env slash falls back to default", "contract_prefix = SPEC-\n", true, "bad/prefix", "CONTRACT-"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			testutil.WriteFile(t, root, ".rebarrc", tc.rc)
+			// Save/restore REBAR_CONTRACT_PREFIX cleanly via t.Setenv + Unsetenv.
+			t.Setenv("REBAR_CONTRACT_PREFIX", "sentinel")
+			if tc.envSet {
+				t.Setenv("REBAR_CONTRACT_PREFIX", tc.envVal)
+			} else {
+				os.Unsetenv("REBAR_CONTRACT_PREFIX")
+			}
+			if got := ContractPrefixFor(root); got != tc.want {
+				t.Fatalf("ContractPrefixFor = %q, want %q", got, tc.want)
+			}
+			c, err := Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ContractPrefix != tc.want {
+				t.Fatalf("Load().ContractPrefix = %q, want %q", c.ContractPrefix, tc.want)
+			}
+		})
+	}
+}
+
 func TestChecksEnableFor(t *testing.T) {
 	cases := []struct {
 		name, rc, env string

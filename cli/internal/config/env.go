@@ -67,13 +67,20 @@ func override() *Env {
 
 // Getenv is os.Getenv, or the value in the WithEnv override.
 func Getenv(key string) string {
+	v, _ := LookupEnv(key)
+	return v
+}
+
+// LookupEnv is os.LookupEnv, or the presence and value in the WithEnv override.
+func LookupEnv(key string) (string, bool) {
 	s := cur.Load()
 	if s == nil {
-		return os.Getenv(key)
+		return os.LookupEnv(key)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.vars[key]
+	v, ok := s.vars[key]
+	return v, ok
 }
 
 // Setenv is os.Setenv, or a change to the WithEnv override (the process

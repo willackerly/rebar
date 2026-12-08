@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/willackerly/rebar/cli/internal/checks"
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
 	"github.com/willackerly/rebar/cli/internal/sourcescan"
 	"github.com/willackerly/rebar/cli/internal/suite"
@@ -69,6 +70,7 @@ type scan struct {
 	// root is PROJECT_ROOT as the script spells it (REBAR_PROJECT_ROOT as
 	// given), stateDir and archDir are built from it by concatenation.
 	root, archDir, stateDir string
+	contractPrefix          string
 	refPrefix               string
 	archRE                  *regexp.Regexp
 	generatedAt             string
@@ -100,12 +102,13 @@ func Run(ctx *checks.Context, args []string) int {
 	root := ctx.Root
 	dir := contracts.Dir(root)
 	s := &scan{
-		ctx:         ctx,
-		root:        root,
-		archDir:     root + "/" + dir,
-		stateDir:    root + "/" + dir + "/.state",
-		refPrefix:   contracts.RefPrefix(checks.ContractNamespace(ctx)),
-		generatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		ctx:            ctx,
+		root:           root,
+		archDir:        root + "/" + dir,
+		stateDir:       root + "/" + dir + "/.state",
+		contractPrefix: config.ContractPrefixFor(root),
+		refPrefix:      contracts.RefPrefix(checks.ContractNamespace(ctx)),
+		generatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 	}
 	s.archRE = checks.BRE("^" + s.archDir)
 	if err := os.MkdirAll(s.path(s.stateDir), 0o755); err != nil {
@@ -175,12 +178,12 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// contractGlob is "$ARCH_DIR"/CONTRACT-<prefix>*.md as ls lists it: the
-// matching regular files, in byte order, as full paths.
-func (s *scan) contractGlob(prefix string) []string {
+// contractGlob is "$ARCH_DIR"/<contract_prefix><idPrefix>*.md as ls lists
+// it: the matching regular files, in byte order, as full paths.
+func (s *scan) contractGlob(idPrefix string) []string {
 	var files []string
-	for _, name := range contracts.List(s.path(s.archDir)) {
-		if !strings.HasPrefix(name, "CONTRACT-"+prefix) {
+	for _, name := range contracts.ListWithPrefix(s.path(s.archDir), s.contractPrefix) {
+		if !strings.HasPrefix(name, s.contractPrefix+idPrefix) {
 			continue
 		}
 		if info, err := os.Stat(filepath.Join(s.path(s.archDir), name)); err != nil || info.IsDir() {
@@ -264,13 +267,13 @@ var versionSuffix = regexp.MustCompile(`\.[0-9][0-9.]*\.md$`)
 // skipIDs is the listing's `grep -v -E 'TEMPLATE|REGISTRY|GAPS|\.impl$'`.
 var skipIDs = regexp.MustCompile(`TEMPLATE|REGISTRY|GAPS|\.impl$`)
 
-// validIDs is the "Valid IDs:" listing: contract names without CONTRACT-
-// and their version suffix, sorted, unique.
+// validIDs is the "Valid IDs:" listing: contract names without the contract
+// filename prefix and their version suffix, sorted, unique.
 func (s *scan) validIDs() []string {
 	seen := map[string]bool{}
 	var ids []string
 	for _, f := range s.contractGlob("") {
-		id := versionSuffix.ReplaceAllString(filepath.Base(f)[len("CONTRACT-"):], "")
+		id := versionSuffix.ReplaceAllString(strings.TrimPrefix(filepath.Base(f), s.contractPrefix), "")
 		if skipIDs.MatchString(id) || seen[id] {
 			continue
 		}
@@ -287,9 +290,9 @@ var (
 )
 
 // parseContractFile is parse_contract_file: the ID and version
-// (MAJOR.MINOR, MAJOR → MAJOR.0, none → 1.0) of CONTRACT-<stem>.md.
-func parseContractFile(path string) (id, version string) {
-	stem := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "CONTRACT-"), ".md")
+// (MAJOR.MINOR, MAJOR → MAJOR.0, none → 1.0) of <prefix><stem>.md.
+func parseContractFile(path, prefix string) (id, version string) {
+	stem := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), prefix), ".md")
 	if m := versionMajorMinor.FindStringSubmatch(stem); m != nil {
 		return m[1], m[2] + "." + m[3]
 	}
@@ -308,7 +311,7 @@ func (s *scan) stateFile(c *contract) string {
 
 // scanContract is scan_contract: it writes the contract's state file.
 func (s *scan) scanContract(file string) *contract {
-	id, version := parseContractFile(file)
+	id, version := parseContractFile(file, s.contractPrefix)
 	c := &contract{id: id, version: version}
 	// grep -qi: a binary file matches too (exit 0, no output).
 	body, _ := os.ReadFile(s.path(file))
