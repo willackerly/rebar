@@ -1,7 +1,7 @@
 # QUICKCONTEXT — rebar (main, v4 line)
 
-last-synced: 2026-11-19
-<!-- freshness: 2026-11-19 -->
+last-synced: 2026-12-08
+<!-- freshness: 2026-12-08 -->
 **Branch:** main — **`v4.0.0`** 2026-11-19 (Go-native, from `release/v4.0.0-rc`); 3.1 line at `v3.1.2` (2026-11-18, security) gets serious security fixes for now (SECURITY.md)
 **Tier:** 3 (ENFORCED) — rebar dogfoods its own methodology
 
