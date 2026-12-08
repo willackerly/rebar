@@ -42,15 +42,20 @@ func runPrefixUniqueness(ctx *Context, args []string) int {
 	}
 	data, _ := os.ReadFile(registry) // unreadable: no lines, as grep 2>/dev/null
 
-	// (prefix, ID) pairs from the "- CONTRACT-<ID>.<v>.md" lines, unique,
+	// (prefix, ID) pairs from the "- <contract_prefix><ID>.<v>.md" lines, unique,
 	// in byte order (the script's sort -u).
+	contractPrefix := config.ContractPrefixFor(ctx.Root)
 	seen := map[string]bool{}
 	var pairs [][2]string
 	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(line, "- CONTRACT-") {
+		if !strings.HasPrefix(line, "- "+contractPrefix) {
 			continue
 		}
-		id := strings.TrimSuffix(strings.TrimPrefix(line, "- CONTRACT-"), ".md")
+		raw := strings.TrimPrefix(line, "- ")
+		if contractPrefix == "" && !contracts.MatchName(strings.TrimRight(raw, "\r"), "") {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(raw, contractPrefix), ".md")
 		id = versionSuffixRE.ReplaceAllString(id, "")
 		if id == "" {
 			continue

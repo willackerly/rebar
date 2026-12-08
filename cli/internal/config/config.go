@@ -23,6 +23,9 @@ type Config struct {
 	// the steward's .state/), relative to RepoRoot. It names the contracts
 	// location only: some repos keep other design docs in architecture/.
 	ContractsDir string
+	// ContractPrefix is the filename prefix for contract files (default
+	// "CONTRACT-"; may be empty "" or a custom prefix such as "SPEC-").
+	ContractPrefix string
 	// ChecksEnable lists the checks .rebarrc checks_enable force-enables
 	// below their tier (see ChecksEnableFor).
 	ChecksEnable []string
@@ -30,6 +33,10 @@ type Config struct {
 
 // DefaultContractsDir is where contracts live unless .rebarrc says otherwise.
 const DefaultContractsDir = "architecture"
+
+// DefaultContractPrefix is the filename prefix of contract files unless
+// .rebarrc contract_prefix or REBAR_CONTRACT_PREFIX says otherwise.
+const DefaultContractPrefix = "CONTRACT-"
 
 // Load reads configuration from .rebarrc and .rebar-version, respecting
 // REBAR_TIER env override. Mirrors the logic in scripts/_rebar-config.sh.
@@ -43,6 +50,7 @@ func Load(repoRoot string) (*Config, error) {
 		Tier:       3, // default: full enforcement
 	}
 	c.ContractsDir = ContractsDirFor(repoRoot)
+	c.ContractPrefix = ContractPrefixFor(repoRoot)
 	c.ChecksEnable = ChecksEnableFor(repoRoot)
 
 	// REBAR_TIER env takes precedence
@@ -155,6 +163,36 @@ func ContractsDirFor(repoRoot string) string {
 	return dir
 }
 
+// ContractPrefixFor returns the contract filename prefix of the repo at
+// repoRoot: env REBAR_CONTRACT_PREFIX (when set, even if empty), then
+// .rebarrc contract_prefix (when present, even if empty or ""/”), then
+// DefaultContractPrefix ("CONTRACT-"). A value containing path separators
+// or NUL falls back to DefaultContractPrefix.
+func ContractPrefixFor(repoRoot string) string {
+	if v, ok := LookupEnv("REBAR_CONTRACT_PREFIX"); ok {
+		return sanitizeContractPrefix(v)
+	}
+	if v, ok := LookupRCValue(repoRoot, "contract_prefix"); ok {
+		return sanitizeContractPrefix(unquoteRCValue(v))
+	}
+	return DefaultContractPrefix
+}
+
+func unquoteRCValue(v string) string {
+	if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+		return v[1 : len(v)-1]
+	}
+	return v
+}
+
+func sanitizeContractPrefix(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.ContainsAny(v, "/\\\x00") {
+		return DefaultContractPrefix
+	}
+	return v
+}
+
 // RCFile is the .rebarrc the settings of the repo at repoRoot are read
 // from: REBAR_RCFILE when set (`rebar migrate` uses it to try settings
 // before writing them), else repoRoot/.rebarrc; under WithEnv, the
@@ -181,9 +219,21 @@ func RCValue(repoRoot, key string) string {
 // must not depend on the environment (an in-process check run on settings
 // that are not written yet).
 func RCValueIn(rcFile, key string) string {
+	v, _ := LookupRCValueIn(rcFile, key)
+	return v
+}
+
+// LookupRCValue returns the value of key in the repo's .rebarrc (RCFile)
+// and whether the key was explicitly present (even with an empty value).
+func LookupRCValue(repoRoot, key string) (string, bool) {
+	return LookupRCValueIn(RCFile(repoRoot), key)
+}
+
+// LookupRCValueIn is LookupRCValue for an explicit settings file.
+func LookupRCValueIn(rcFile, key string) (string, bool) {
 	f, err := os.Open(rcFile)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
@@ -196,9 +246,9 @@ func RCValueIn(rcFile, key string) string {
 		if i := strings.Index(v, "#"); i >= 0 {
 			v = v[:i]
 		}
-		return strings.TrimSpace(v)
+		return strings.TrimSpace(v), true
 	}
-	return ""
+	return "", false
 }
 
 // RCValueOr returns a .rebarrc setting the way _rebar_config in

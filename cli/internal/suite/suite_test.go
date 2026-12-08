@@ -131,3 +131,38 @@ func TestRunFileWithoutShebang(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestColdStartMaturityContractPrefix(t *testing.T) {
+	t.Run("empty prefix counts semver contracts and excludes non-contracts", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "contract_prefix = \"\"\n")
+		testutil.WriteFile(t, root, "architecture/PARTNER-TOPOLOGY.1.0.md", "# Topology\n**Status:** active\n")
+		testutil.WriteFile(t, root, "architecture/AUTH-FLOW.1.0.md", "# Auth\n**Status:** draft\n")
+		testutil.WriteFile(t, root, "architecture/PARTNER-TOPOLOGY.1.0.impl.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/CONTRACT-TEMPLATE.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/CONTRACT-SEAM-TEMPLATE.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/CONTRACT-REGISTRY.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/README.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/DESIGN.md", "**Status:** stub\n")
+
+		got := maturity(root, "architecture")
+		want := "maturity: 1 draft, 1 active (2 of 2 contracts declare Status)"
+		if got != want {
+			t.Fatalf("maturity = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("custom prefix SPEC-", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "contract_prefix = SPEC-\n")
+		testutil.WriteFile(t, root, "architecture/SPEC-S1-API.1.0.md", "# API\n**Status:** verified\n")
+		testutil.WriteFile(t, root, "architecture/SPEC-TEMPLATE.md", "**Status:** stub\n")
+		testutil.WriteFile(t, root, "architecture/CONTRACT-S9-OLD.1.0.md", "**Status:** stub\n")
+
+		got := maturity(root, "architecture")
+		want := "maturity: 1 verified (1 of 1 contracts declare Status)"
+		if got != want {
+			t.Fatalf("maturity = %q, want %q", got, want)
+		}
+	})
+}

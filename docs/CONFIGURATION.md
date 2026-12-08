@@ -85,7 +85,8 @@ copy of `ci-check.sh` / `pre-commit.sh` does not (`rebar check` says so).
 
 | Key | Env override | Default | Used by |
 |-----|--------------|---------|---------|
-| `contracts_dir` | `REBAR_CONTRACTS_DIR` | `architecture` | Every contract check, the registry, the steward. Holds `CONTRACT-*.md`, `CONTRACT-REGISTRY.md` and `.state/`. Other design docs can stay in `architecture/` either way. |
+| `contracts_dir` | `REBAR_CONTRACTS_DIR` | `architecture` | Every contract check, the registry, the steward. Holds `<contract_prefix>*.md`, `CONTRACT-REGISTRY.md` and `.state/`. Other design docs can stay in `architecture/` either way. |
+| `contract_prefix` | `REBAR_CONTRACT_PREFIX` | `CONTRACT-` | Filename prefix for contract files (`<prefix><ID>.<MAJOR>.<MINOR>.md`). Set to `""` (empty) for unprefixed versioned filenames such as `PARTNER-TOPOLOGY.1.0.md`, or a custom prefix such as `SPEC-`. Source references still use `CONTRACT:<ID>.<v>`. Template, registry, and non-contract files (`CONTRACT-TEMPLATE.md`, `CONTRACT-SEAM-TEMPLATE.md`, `CONTRACT-REGISTRY.md`, `README.md`, `DESIGN.md`) are excluded from contract scans. |
 | `source_dirs` | — | `src internal cmd client packages lib app` | check-todos, check-contract-headers. Directories that don't exist are skipped. |
 | `source_extensions` | `CONTRACT_EXTENSIONS` (headers only) | `go ts tsx js py rs jsx` | check-todos, check-contract-refs, check-contract-headers |
 | `source_exclude_dirs` | — | `node_modules vendor dist` | check-todos, check-contract-refs, check-registry, check-freshness, audit. Single-name entries match directory **names** anywhere in the tree (never substrings); `check-freshness` and `audit` also match path entries such as `vendor/dapple/` or `rig/pins/`. `.git` and `.claude` are always skipped. |

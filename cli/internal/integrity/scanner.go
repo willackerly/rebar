@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/willackerly/rebar/cli/internal/config"
+	"github.com/willackerly/rebar/cli/internal/contracts"
 )
 
 // DefaultRoleForCategory returns the expected role for a file category.
@@ -43,20 +44,24 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 		result[CategoryEnforcement] = append(result[CategoryEnforcement], rel)
 	}
 
-	// Contracts: <contracts_dir>/CONTRACT-*.md (exclude templates and .impl.md)
-	contracts, err := filepath.Glob(filepath.Join(repoRoot, config.ContractsDirFor(repoRoot), "CONTRACT-*.md"))
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range contracts {
-		base := filepath.Base(c)
-		if base == "CONTRACT-TEMPLATE.md" || base == "CONTRACT-REGISTRY.template.md" {
+	// Contracts: <contracts_dir>/<contract_prefix>*.md (exclude templates and .impl.md)
+	archDir := filepath.Join(repoRoot, config.ContractsDirFor(repoRoot))
+	prefix := config.ContractPrefixFor(repoRoot)
+	for _, base := range contracts.ListWithPrefix(archDir, prefix) {
+		if base == "CONTRACT-TEMPLATE.md" || base == "CONTRACT-REGISTRY.template.md" || base == "CONTRACT-SEAM-TEMPLATE.md" {
 			continue
 		}
-		if strings.HasSuffix(base, ".impl.md") {
+		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
 			continue
 		}
-		rel, _ := filepath.Rel(repoRoot, c)
+		if contracts.IsCompanion(base) {
+			continue
+		}
+		fullPath := filepath.Join(archDir, base)
+		if info, err := os.Stat(fullPath); err != nil || info.IsDir() {
+			continue
+		}
+		rel, _ := filepath.Rel(repoRoot, fullPath)
 		result[CategoryContracts] = append(result[CategoryContracts], rel)
 	}
 

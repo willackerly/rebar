@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
 )
 
@@ -232,8 +233,9 @@ func runCompliance(ctx *Context, args []string) int {
 
 	// Check 9: contract maturity from the declared Status: fields.
 	contractsDir := contracts.Dir(root)
+	contractPrefix := config.ContractPrefixFor(root)
 	if archDir := root + "/" + contractsDir; isDirPath(archDir) {
-		errors += complianceMaturity(say, archDir, contractsDir, declaredTier)
+		errors += complianceMaturity(say, archDir, contractsDir, contractPrefix, declaredTier)
 	}
 
 	say("")
@@ -246,13 +248,13 @@ func runCompliance(ctx *Context, args []string) int {
 }
 
 // complianceMaturity is Check 9; it returns the errors it found.
-func complianceMaturity(say func(...string), archDir, contractsDir, declaredTier string) int {
+func complianceMaturity(say func(...string), archDir, contractsDir, contractPrefix, declaredTier string) int {
 	say("", "=== Contract maturity (declared Status:) ===")
 	statusTotal, liveTotal, liveDeclared, stubDraft := 0, 0, 0, 0
 	var missing []string
-	for _, name := range contracts.List(archDir) {
+	for _, name := range contracts.ListWithPrefix(archDir, contractPrefix) {
 		path := archDir + "/" + name
-		if !isRegular(path) || contracts.IsIndex(name) || contracts.IsCompanion(name) {
+		if !isRegular(path) || contracts.IsIndexWithPrefix(name, contractPrefix) || contracts.IsCompanion(name) {
 			continue
 		}
 		data, _ := os.ReadFile(path)

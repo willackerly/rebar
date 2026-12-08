@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	rebarchecks "github.com/willackerly/rebar/cli/internal/checks"
 	"github.com/willackerly/rebar/cli/internal/config"
+	"github.com/willackerly/rebar/cli/internal/contracts"
 	"github.com/willackerly/rebar/cli/internal/sourcescan"
 )
 
@@ -224,16 +225,30 @@ func auditContracts(root string) auditResult {
 	}
 
 	// Count contract files
-	contracts := countGlob(filepath.Join(archDir, "CONTRACT-*.md"))
-	contracts -= countGlob(filepath.Join(archDir, "CONTRACT-TEMPLATE*.md"))
-	contracts -= countGlob(filepath.Join(archDir, "CONTRACT-REGISTRY*.md"))
-	contracts -= countGlob(filepath.Join(archDir, "CONTRACT-SEAM-TEMPLATE*.md"))
-	if contracts < 0 {
-		contracts = 0
+	prefix := config.ContractPrefixFor(root)
+	contractCount := 0
+	for _, name := range contracts.ListWithPrefix(archDir, prefix) {
+		if contracts.IsIndexWithPrefix(name, prefix) || contracts.IsCompanion(name) {
+			continue
+		}
+		if strings.HasPrefix(name, "CONTRACT-TEMPLATE") ||
+			strings.HasPrefix(name, "CONTRACT-REGISTRY") ||
+			strings.HasPrefix(name, "CONTRACT-SEAM-TEMPLATE") {
+			continue
+		}
+		if prefix != "" && (strings.HasPrefix(name, prefix+"TEMPLATE") ||
+			strings.HasPrefix(name, prefix+"REGISTRY") ||
+			strings.HasPrefix(name, prefix+"SEAM-TEMPLATE")) {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(archDir, name)); err != nil || info.IsDir() {
+			continue
+		}
+		contractCount++
 	}
 	checks = append(checks, checkResult{
-		Name: fmt.Sprintf("Contract files (%d found)", contracts),
-		Pass: contracts > 0,
+		Name: fmt.Sprintf("Contract files (%d found)", contractCount),
+		Pass: contractCount > 0,
 	})
 
 	// Check for CONTRACT: headers in source
@@ -387,11 +402,6 @@ func hookInstalled(root string) checkResult {
 		return checkResult{Name: "Pre-commit hook installed", Pass: false}
 	}
 	return checkResult{Name: "Pre-commit hook installed", Pass: info.Mode()&os.ModeSymlink != 0 || info.Mode().IsRegular()}
-}
-
-func countGlob(pattern string) int {
-	matches, _ := filepath.Glob(pattern)
-	return len(matches)
 }
 
 var (

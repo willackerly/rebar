@@ -42,6 +42,7 @@ type registryRun struct {
 	implGlobs      []string
 	excludeDirs    []string
 	contractsDir   string
+	contractPrefix string
 	refPrefix      string
 	archDir        string // absolute, as "$PROJECT_ROOT/$CONTRACTS_DIR"
 	files          []string
@@ -115,10 +116,11 @@ func newRegistry(ctx *Context) *registryRun {
 	r.implGlobs = ifsFields(config.RCValueOr(root, "registry_impl_globs", "", defaultRegistryImplGlobs))
 	r.excludeDirs = ifsFields(config.RCValueOr(root, "registry_exclude_dirs", "", defaultRegistryExcludeDirs))
 	r.contractsDir = contracts.Dir(root)
+	r.contractPrefix = config.ContractPrefixFor(root)
 	r.refPrefix = contracts.RefPrefix(ContractNamespace(ctx))
 	r.archDir = root + "/" + r.contractsDir
-	for _, name := range contracts.List(r.archDir) {
-		if contracts.IsIndex(name) || contracts.IsCompanion(name) || !isRegular(r.archDir+"/"+name) {
+	for _, name := range contracts.ListWithPrefix(r.archDir, r.contractPrefix) {
+		if contracts.IsIndexWithPrefix(name, r.contractPrefix) || contracts.IsCompanion(name) || !isRegular(r.archDir+"/"+name) {
 			continue
 		}
 		r.files = append(r.files, name)
@@ -158,7 +160,7 @@ func (r *registryRun) category(id string) string {
 func (r *registryRun) generate(w io.Writer) {
 	rows := map[string][]string{}
 	for _, name := range r.files {
-		id, major, minor := contracts.ParseName(name)
+		id, major, minor := contracts.ParseNameWithPrefix(name, r.contractPrefix)
 		data, _ := os.ReadFile(r.archDir + "/" + name)
 		purpose := r.purpose(data)
 		if purpose == "" {
@@ -208,7 +210,7 @@ func (r *registryRun) healthReport(w io.Writer) {
 	fmt.Fprint(w, "## Implementing Files\n\n| ID | Impl Files |\n|----|------------|\n")
 	var rows []string
 	for _, name := range r.files {
-		id, _, _ := contracts.ParseName(name)
+		id, _, _ := contracts.ParseNameWithPrefix(name, r.contractPrefix)
 		rows = append(rows, fmt.Sprintf("| %s | %d |", id, r.count(id)))
 	}
 	for _, row := range sortedUnique(rows) {
@@ -243,7 +245,7 @@ func (r *registryRun) health(w io.Writer) {
 		todo, _ = os.ReadFile(todoPath)
 	}
 	for _, name := range r.files {
-		id, _, _ := contracts.ParseName(name)
+		id, _, _ := contracts.ParseNameWithPrefix(name, r.contractPrefix)
 		known[id] = true
 		if r.count(id) != 0 {
 			continue
@@ -257,7 +259,7 @@ func (r *registryRun) health(w io.Writer) {
 	var shadows []string
 	for _, id := range r.search().shadowIDs(r.refPrefix) {
 		if !known[id] {
-			shadows = append(shadows, "- **"+id+"** — referenced in source, no "+r.contractsDir+"/CONTRACT-"+id+".*.md found")
+			shadows = append(shadows, "- **"+id+"** — referenced in source, no "+r.contractsDir+"/"+r.contractPrefix+id+".*.md found")
 		}
 	}
 	if len(zombies) == 0 && len(shadows) == 0 {

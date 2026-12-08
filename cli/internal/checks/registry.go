@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
 	"github.com/willackerly/rebar/cli/internal/sourcescan"
 )
@@ -25,6 +26,7 @@ var registrySourceGlobs = []string{"*.go", "*.ts", "*.tsx", "*.js", "*.jsx", "*.
 
 func runRegistry(ctx *Context, args []string) int {
 	archDir := contracts.Dir(ctx.Root)
+	contractPrefix := config.ContractPrefixFor(ctx.Root)
 	refPrefix := contracts.RefPrefix(ContractNamespace(ctx))
 	excludeDirs := sourcescan.ScopeFor(ctx.Root).ExcludeDirs
 	if len(args) > 0 && args[0] != "" {
@@ -39,8 +41,8 @@ func runRegistry(ctx *Context, args []string) int {
 	}
 
 	var files []string
-	for _, name := range contracts.List(ctx.path(archDir)) {
-		if contracts.IsIndex(name) || !ctx.isFile(archDir+"/"+name) {
+	for _, name := range contracts.ListWithPrefix(ctx.path(archDir), contractPrefix) {
+		if contracts.IsIndexWithPrefix(name, contractPrefix) || !ctx.isFile(archDir+"/"+name) {
 			continue
 		}
 		files = append(files, name)
@@ -69,7 +71,7 @@ func runRegistry(ctx *Context, args []string) int {
 		todo, _ = os.ReadFile(ctx.path("TODO.md"))
 	}
 	for _, name := range files {
-		id := strings.TrimPrefix(strings.TrimSuffix(name, ".md"), "CONTRACT-")
+		id := strings.TrimPrefix(strings.TrimSuffix(name, ".md"), contractPrefix)
 		if referenced(refs, refPrefix+id) {
 			continue
 		}

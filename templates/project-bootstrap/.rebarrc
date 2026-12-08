@@ -33,6 +33,11 @@ REBAR_TIER=1
 # design docs either way.
 # contracts_dir = architecture
 
+# Filename prefix for contract files (<prefix><ID>.<MAJOR>.<MINOR>.md).
+# Set to "" for unprefixed versioned filenames (e.g. PARTNER-TOPOLOGY.1.0.md),
+# or a custom prefix such as SPEC-. Env override: REBAR_CONTRACT_PREFIX.
+# contract_prefix = CONTRACT-
+
 # This repo's contract namespace (letters, digits, . _ / -; not shaped like
 # an ID.version such as acme.1.2). When set, source
 # may cite a contract here as CONTRACT:<namespace>:<ID>.<v> as well as the
