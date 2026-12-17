@@ -83,3 +83,42 @@ func TestDerivedFloorsSkipStaleEntries(t *testing.T) {
 		}
 	}
 }
+
+// rebar verify names the fix for each kind of finding.
+func TestVerifyNamesTheFix(t *testing.T) {
+	repo, m := staleFixture(t)
+	m.Checksums[CategoryContracts]["architecture/CONTRACT-LIVE.1.0.md"] = FileEntry{SHA256: "stale-hash", Role: "architect"}
+	r, err := Verify(repo, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Missing) != 4 || len(r.Stale) != 3 {
+		t.Fatalf("Missing = %v, Stale = %v; want 4 missing, 3 of them stale", r.Missing, r.Stale)
+	}
+	out := FormatResult(r)
+	for _, want := range []string{
+		"architecture/CONTRACT-GONE.1.0.md (deleted by an earlier commit)",
+		"architecture/CONTRACT-WIP.1.0.md (deleted, not committed)",
+		"rebar commit --prune-missing -m",
+		`rebar commit -m "chore(rebar): refresh integrity entries" architecture/CONTRACT-LIVE.1.0.md`,
+		`rebar commit -m "chore(rebar): track protected files" architecture/CONTRACT-RENAMED.1.1.md`,
+		"git restore <path>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("verify output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestPathArgsQuotesAndCaps(t *testing.T) {
+	if got := pathArgs([]string{"a b.md", "c.md", "it's.md"}); got != `'a b.md' c.md 'it'\''s.md'` {
+		t.Errorf("pathArgs = %s", got)
+	}
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = "f"
+	}
+	if got := pathArgs(many); got != "<paths listed above>" {
+		t.Errorf("pathArgs(21 paths) = %s", got)
+	}
+}

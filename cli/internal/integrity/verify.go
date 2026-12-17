@@ -179,11 +179,38 @@ func FormatResult(r *VerifyResult) string {
 		}
 	}
 
+	var modified []string
+	for _, f := range r.Files {
+		if !f.HashMatch {
+			modified = append(modified, f.Path)
+		}
+	}
+	if len(modified) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: review the changes (git log -p -- <path>). If the content is")
+		fmt.Fprintln(&b, "  intended (e.g. it arrived by a merge or rebase), re-sign it:")
+		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): refresh integrity entries\" %s\n", pathArgs(modified))
+	}
+
 	// Missing files
 	if len(r.Missing) > 0 {
+		stale := map[string]bool{}
+		for _, p := range r.Stale {
+			stale[p] = true
+		}
 		fmt.Fprintln(&b, "\nMissing (in manifest but not on disk):")
 		for _, p := range r.Missing {
-			fmt.Fprintf(&b, "  ✗ %s\n", p)
+			note := "deleted, not committed"
+			if stale[p] {
+				note = "deleted by an earlier commit"
+			}
+			fmt.Fprintf(&b, "  ✗ %s (%s)\n", p, note)
+		}
+		if len(r.Stale) > 0 {
+			fmt.Fprintln(&b, "\n  Fix: drop the entries of files deleted by an earlier commit:")
+			fmt.Fprintln(&b, "    rebar commit --prune-missing -m \"chore(rebar): prune integrity entries of deleted files\"")
+		}
+		if len(r.Missing) > len(r.Stale) {
+			fmt.Fprintln(&b, "\n  Fix: commit the deletion with rebar commit (git rm <path> first), or git restore <path>.")
 		}
 	}
 
@@ -193,6 +220,8 @@ func FormatResult(r *VerifyResult) string {
 		for _, p := range r.Untracked {
 			fmt.Fprintf(&b, "  ? %s\n", p)
 		}
+		fmt.Fprintln(&b, "\n  Fix: add their entries (git add any that git does not track yet):")
+		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): track protected files\" %s\n", pathArgs(r.Untracked))
 	}
 
 	// Ratchets
@@ -235,9 +264,25 @@ func FormatResult(r *VerifyResult) string {
 		if violations > 0 {
 			fmt.Fprintf(&b, "\nRESULT: %d integrity violation(s) detected\n", violations)
 		} else if len(r.Untracked) > 0 {
-			fmt.Fprintf(&b, "\nRESULT: %d untracked protected file(s) — run rebar commit to track\n", len(r.Untracked))
+			fmt.Fprintf(&b, "\nRESULT: %d untracked protected file(s) — name them in rebar commit to track\n", len(r.Untracked))
 		}
 	}
 
 	return b.String()
+}
+
+// pathArgs renders paths as command-line arguments for a fix hint: all of
+// them when few enough to paste, else a placeholder.
+func pathArgs(paths []string) string {
+	if len(paths) > 20 {
+		return "<paths listed above>"
+	}
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		if strings.ContainsAny(p, " \t'\"$`\\*?[]()&;|<>") {
+			p = "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+		}
+		quoted[i] = p
+	}
+	return strings.Join(quoted, " ")
 }
