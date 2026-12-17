@@ -191,10 +191,27 @@ Nothing stores a raised minimum, so no commit rewrites a shared aggregate line.
 Manifests written by older versions may carry a `ratchets` block. Its `min`
 values stay as a frozen lower bound, and `current` is no longer written.
 
+Entries whose file is neither on disk nor in HEAD are **stale**: a merge,
+rebase, squash merge or plain `git commit` deleted the file without
+`rebar commit` seeing the deletion. A stale entry is **superseded** when a
+successor is on disk: a contract file with the same contract ID (the name
+without its version, as after `X.1.0` → `X.1.1`), or a contract or test file
+with identical content (a move or rename). Superseded entries are left out of
+the floors (v4.0.2): counting them raised the `contract_count` floor above the
+number of contracts the repo has, and the next commit after a contract rename
+failed. Every other stale contract or test entry still counts, so a contract
+or test deleted outright outside `rebar commit` keeps the floors where they
+were, and `rebar verify` reports the ratchet violation, exactly as a deletion
+through `rebar commit` is judged. Outside a git repository or before the first
+commit there is no HEAD to compare with, and no entry is called stale.
+
 If a commit would decrease a ratcheted value below the floor recorded before
-the commit, `rebar commit` blocks it.
-Ratchets can be explicitly lowered with `rebar ratchet reset <metric> <value>`
-which requires justification (logged in the manifest history).
+the commit, `rebar commit` blocks it. The one way to lower a floor is
+`rebar commit --allow-floor-drop`: it lets the commit through and appends one
+`Ratchet-lowered: <metric> <old> -> <new>` line per lowered floor to the
+message, so every drop is named in `git log` (`git log --grep
+'^Ratchet-lowered:'`). It also lowers a legacy stored minimum the commit goes
+below.
 
 ### Verification
 
@@ -302,11 +319,34 @@ rebar push                  # Replaces `git push`
 1. Runs pre-commit checks (same as `scripts/pre-commit.sh`)
 2. Computes hashes for all modified protected files
 3. Updates `.rebar/integrity.json` with new hashes + role signatures
-4. Checks ratchets — blocks if any decrease
+4. Checks ratchets — blocks if any decrease (unless `--allow-floor-drop`,
+   which records each lowered floor as a `Ratchet-lowered:` line)
 5. Commits (including the updated integrity manifest)
 
 There is no `--no-verify` flag. The only bypass is `git commit` directly,
 which is detectable via `rebar verify` (hashes won't have valid role HMACs).
+
+**Refreshing entries.** Named files git has nothing to stage for are
+re-signed: their content is already committed (it arrived by a merge, rebase
+or plain `git commit`), so the entry records the committed state. Before
+signing, `rebar commit` checks that the file on disk hashes to HEAD's blob
+(`git hash-object` against `git rev-parse HEAD:<path>`), and refuses
+otherwise: an edit hidden from `git add` by `assume-unchanged` or
+`skip-worktree` cannot be signed this way. An entry whose hash, role
+(`--role`, else the category's default) and (with a salt) role HMAC already
+match is left alone; naming a file whose entry lacks a valid role HMAC
+repairs it. A named file that is neither on disk nor in HEAD
+loses its entry, and `--prune-missing` drops every such stale entry; pruning
+an entry that still counts toward a floor (see Ratchets) takes
+`--allow-floor-drop`. The commit message lists each entry the commit changed
+without the file changing in it (`Integrity-added: <path>`,
+`Integrity-refreshed: <path>`, `Integrity-pruned: <path>`), so a commit that
+changes only the manifest says which entries it rewrote; entries of files the
+commit stages, deletions included, get no line, as the diff shows them. A
+path with a control character is written as a quoted string, so a file name
+cannot forge a trailer. This adds no power over `rebar commit` itself: anyone
+who can commit a protected file can also re-sign it by committing it again
+through `rebar commit`. What it removes is the need to touch the file to do so.
 
 ### `rebar push`
 

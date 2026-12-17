@@ -75,7 +75,18 @@ marker has a cost, so old versions get marked.
 
 1. **Copy the old file to the new filename** with the bumped version:
    `CONTRACT-S1-STEWARD.1.0.md` → `CONTRACT-S1-STEWARD.2.0.md`. Never
-   rename away the old file — it stays for history.
+   rename away the old file — it stays for history. The integrity
+   manifest's `contract_count` ratchet relies on this: a commit that removes
+   a tracked contract file decreases it and `rebar commit` refuses. A
+   rename (`git mv`, delete + add in one commit) is count-neutral and
+   passes, but loses the history this step keeps. If an old version was
+   removed by a merge or by plain git anyway, `rebar verify` lists its
+   entry as deleted by an earlier commit. While another version of the
+   same contract ID is on disk the entry no longer counts toward
+   `contract_count`, and `rebar commit --prune-missing` drops it, naming
+   it in the commit message. A contract deleted with no successor keeps
+   counting; dropping its entry takes `--allow-floor-drop`, which records
+   the lowered floor in the commit message.
 2. **Edit the new file:** update the `**Version:**` line, add the
    `SUPERSEDES:` line, make the actual contract changes, and append a row
    to the Change History table describing the change *and the migration*.

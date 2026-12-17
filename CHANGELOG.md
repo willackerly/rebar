@@ -22,6 +22,62 @@ _Nothing yet._
 
 ---
 
+## v4.0.2 — 2026-12-16
+
+Repairing a drifted integrity manifest. Reported on v4.0.0 by a repo that
+rebases branches and squash-merges: `rebar verify` violations on main
+that no command could clear, and a contract rename tripped the
+`contract_count` ratchet. See
+[TROUBLESHOOTING.md § Integrity Manifest](TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
+`scripts/tests/integrity-drift.test.sh` rebuilds that state in a throwaway
+repo from synthetic files and checks each fix below.
+
+- **`rebar commit` re-signs named unchanged files.** A protected file named on
+  the command line that git has nothing to stage for (its content arrived by
+  a merge, rebase or plain `git commit`) gets its entry re-signed, or added if
+  it has none, instead of "nothing staged to commit". Only a file whose
+  content on disk is exactly HEAD's is signed: an edit git does not stage
+  (`assume-unchanged`, `skip-worktree`) is refused. An entry whose hash, role
+  and (with a salt) role HMAC already match is left alone; one with a missing
+  or wrong role HMAC is repaired. The commit message lists each path as
+  `Integrity-added: <path>` or `Integrity-refreshed: <path>`.
+- **Pruning entries of deleted files.** A named file that is neither on disk
+  nor in HEAD loses its entry instead of failing with "pathspec did not
+  match"; `rebar commit --prune-missing` drops every such entry
+  (`Integrity-pruned: <path>`). Naming a file whose deletion `git rm` already
+  staged works too. Deletions the commit itself stages get no trailer: its
+  diff shows them.
+- **Ratchet floors skip superseded entries.** `contract_count`,
+  `test_file_count` and `total_assertions` floors no longer count the entry of
+  a file deleted outside `rebar commit` when a successor is on disk: a
+  contract with the same contract ID (a new version) or a contract or test
+  with identical content (a move or rename). Those entries raised the floor
+  above the repo's real count ("contract_count is 3, minimum is 4" after a
+  rename), and pruning them changes no floor.
+- **Deletions outside `rebar commit` keep their floors.** The entry of a
+  contract or test deleted outright by plain git still counts, so the
+  ratchets stay red as in v4.0.1, and pruning it is refused. The new
+  `rebar commit --allow-floor-drop` records an intended drop (a pruned entry,
+  or a deletion or assertion drop the ratchets refuse), adding a
+  `Ratchet-lowered: <metric> <old> -> <new>` line to the message per lowered
+  floor; it also lowers a legacy stored minimum the commit goes below.
+- **`rebar verify` names the fix** under each finding: re-signing only for
+  MODIFIED files whose working copy matches HEAD, review-and-commit for
+  uncommitted edits, restore or `--allow-floor-drop` for test files that lost
+  assertions and for entries of contracts or tests deleted outright (with
+  their ratchet violation), and `--prune-missing` or the named paths for
+  superseded entries. Outside a repository or before the first commit it
+  calls no entry stale and suggests no prune. Paths in the commands are
+  single-quoted; it sorts its lists.
+- **Python bytecode is not a test file:** `__pycache__/test_*.pyc` no longer
+  shows as an untracked protected file or counts toward `test_file_count`.
+- **Non-ASCII paths:** the entry of a deleted file with a non-ASCII name is
+  pruned (git quoted the name in the output `rebar commit` read). A path with
+  a control character is written quoted in a trailer, so a file name cannot
+  forge one.
+
+---
+
 ## v4.0.1 — 2026-12-08
 
 - **Configurable contract filename prefix (#67):** Added `contract_prefix` in `.rebarrc` and `REBAR_CONTRACT_PREFIX` env override (defaults to `CONTRACT-`; supports `""` for unprefixed `<ID>.<MAJOR>.<MINOR>.md` or custom prefixes like `SPEC-`) across all checks, Steward, integrity scanner, Cold Start, `rebar audit`, `rebar context`, `rebar contract`, and `rebar run compute-registry`.

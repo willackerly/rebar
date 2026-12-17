@@ -73,7 +73,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	// Ratchets
 	if computed, err := integrity.ComputeRatchets(cfg.RepoRoot); err == nil {
 		fmt.Println("\n  Ratchets:")
-		for _, r := range integrity.CheckRatchets(manifest, computed) {
+		for _, r := range integrity.CheckRatchets(manifest, computed, integrity.StalePaths(cfg.RepoRoot, manifest)) {
 			fmt.Printf("    %-20s current: %d, min: %d\n", r.Name, r.Current, r.Min)
 		}
 	}

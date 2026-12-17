@@ -109,3 +109,21 @@ func TestScanProtectedFilesHonorsContractPrefix(t *testing.T) {
 		}
 	})
 }
+
+// Python bytecode next to test_*.py is not a test file: where pytest had
+// run, rebar verify listed tests/__pycache__/test_*.pyc files as untracked
+// protected files.
+func TestScanProtectedFilesSkipsPythonBytecode(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, "tests/test_rollup.py", "def test_x():\n    assert True\n")
+	testutil.WriteFile(t, root, "tests/__pycache__/test_rollup.cpython-311-pytest-9.2.0.pyc", "\x00")
+	testutil.WriteFile(t, root, "tests/test_stray.pyc", "\x00")
+	got, err := ScanProtectedFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := got[CategoryTests]
+	if len(tests) != 1 || tests[0] != filepath.Join("tests", "test_rollup.py") {
+		t.Errorf("tests = %v, want only tests/test_rollup.py", tests)
+	}
+}

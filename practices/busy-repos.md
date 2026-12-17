@@ -34,7 +34,10 @@ With this version of the CLI and scripts, no setup is needed for these:
   protected files merge cleanly, including neighboring entries.
 - **Ratchet floors are derived.** The floor for `total_assertions` is the sum of
   the recorded per-file `assertion_count`; `contract_count` and
-  `test_file_count` are the number of tracked entries. Floors stored by older
+  `test_file_count` are the number of tracked entries. Entries of files that
+  are neither on disk nor in HEAD (left by merges that renamed them) don't
+  count when a successor is on disk: the same contract ID, or identical
+  content (v4.0.2). Floors stored by older
   versions stay as a frozen lower bound and are never raised. The first
   `rebar commit` after upgrading drops their `current` lines once; that edit is
   identical on every branch, so it merges cleanly.
@@ -78,8 +81,19 @@ Changes that really overlap still conflict, as they should:
   `integrity.json` category (the previous last entry gains a trailing comma)
 - two PRs adding contracts whose registry rows are adjacent
 
-To resolve an `integrity.json` conflict, take either side, then rehash the
-protected files you changed with `rebar commit`. Don't hand-merge hashes.
+To resolve an `integrity.json` conflict, take either side and finish the
+merge or rebase. Then run `rebar verify`: the side you dropped leaves entries
+that no longer match (`MODIFIED`) or name deleted files (`Missing … deleted by
+an earlier commit`), and verify prints the commands that fix them:
+`rebar commit -m "…" <paths>` re-signs named files whose committed content
+changed, and `rebar commit --prune-missing -m "…"` drops the entries of
+renamed or superseded files. Both go through the pre-commit checks and
+ratchets and list each path in the commit message. A contract or test the
+merge deleted outright keeps counting toward the floors; verify says so, and
+dropping its entry takes `--allow-floor-drop`, which names the lowered floors
+in the commit message. Don't hand-merge hashes. The same applies
+after a squash merge, or any commit made with plain `git commit`; see
+[TROUBLESHOOTING.md](../TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
 
 ## Adopting in an existing repo
 

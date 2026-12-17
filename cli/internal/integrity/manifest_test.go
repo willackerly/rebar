@@ -85,7 +85,7 @@ func TestCheckRatchetsUsesDerivedAndLegacyFloors(t *testing.T) {
 	m.Ratchets = map[string]Ratchet{"contract_count": {Min: 4}}
 
 	floors := map[string]int{}
-	for _, r := range CheckRatchets(m, map[string]int{}) {
+	for _, r := range CheckRatchets(m, map[string]int{}, nil) {
 		floors[r.Name] = r.Min
 	}
 	want := map[string]int{"total_assertions": 8, "test_file_count": 2, "contract_count": 4}
@@ -95,14 +95,14 @@ func TestCheckRatchetsUsesDerivedAndLegacyFloors(t *testing.T) {
 		}
 	}
 
-	ok := CheckRatchets(m, map[string]int{"total_assertions": 8, "test_file_count": 2, "contract_count": 4})
+	ok := CheckRatchets(m, map[string]int{"total_assertions": 8, "test_file_count": 2, "contract_count": 4}, nil)
 	for _, r := range ok {
 		if r.Violated {
 			t.Errorf("%s violated at its floor", r.Name)
 		}
 	}
 
-	low := CheckRatchets(m, map[string]int{"total_assertions": 7, "test_file_count": 2, "contract_count": 4})
+	low := CheckRatchets(m, map[string]int{"total_assertions": 7, "test_file_count": 2, "contract_count": 4}, nil)
 	violated := false
 	for _, r := range low {
 		if r.Name == "total_assertions" && r.Violated {
@@ -195,7 +195,7 @@ func TestBranchesTouchingDifferentFilesMergeCleanly(t *testing.T) {
 	if tests["a_test.go"].SHA256 != "a2" || tests["b_test.go"].SHA256 != "b2" || tests["bb_test.go"].SHA256 != "bb1" {
 		t.Fatalf("merge lost an update: %+v", tests)
 	}
-	if got := DerivedFloors(merged)["total_assertions"]; got != 4+6+2+1 {
+	if got := DerivedFloors(merged, nil)["total_assertions"]; got != 4+6+2+1 {
 		t.Fatalf("merged total_assertions floor = %d, want 13", got)
 	}
 }

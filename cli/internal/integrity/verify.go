@@ -3,13 +3,22 @@ package integrity
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
 // VerifyResult holds the complete output of an integrity verification.
 type VerifyResult struct {
-	Files     []FileResult
-	Missing   []string // in manifest but not on disk
+	Files   []FileResult
+	Missing []string // in manifest but not on disk
+	Stale   []string // the subset of Missing that is not in HEAD either (deleted by an earlier commit)
+	// FloorHolding is the subset of Stale with no successor on disk (see
+	// Stale.FloorHolding): it still counts toward the ratchet floors, and
+	// pruning it lowers them.
+	FloorHolding []string
+	// NoHead is set outside a git repository or before the first commit:
+	// Missing entries cannot be told apart, and none is called stale.
+	NoHead    bool
 	Untracked []string // on disk but not in manifest
 	Ratchets  []RatchetResult
 	Clean     bool
@@ -27,6 +36,10 @@ type FileResult struct {
 	OldAssert *int
 	NewAssert *int
 	Detail    string
+	// MatchesHead is set for a modified file whose working copy has the
+	// content committed in HEAD (see MatchesHead): the change is committed,
+	// only its entry is out of date, and re-signing it records HEAD.
+	MatchesHead bool
 }
 
 // Verify compares the manifest against the filesystem.
@@ -56,6 +69,11 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
+	st := FindStale(repoRoot, manifest)
+	stale := st.Paths
+	result.FloorHolding = st.FloorHolding()
+	result.NoHead = !st.HeadKnown
+
 	// Check each file in manifest
 	for cat, files := range manifest.Checksums {
 		for path, entry := range files {
@@ -63,6 +81,9 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 			currentHash, err := HashFile(fullPath)
 			if err != nil {
 				result.Missing = append(result.Missing, path)
+				if stale[path] {
+					result.Stale = append(result.Stale, path)
+				}
 				result.Clean = false
 				continue
 			}
@@ -99,6 +120,7 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 					fr.Detail = "MODIFIED (hash mismatch)"
 				}
 				result.Clean = false
+				fr.MatchesHead = MatchesHead(repoRoot, path)
 			}
 
 			result.Files = append(result.Files, fr)
@@ -112,10 +134,15 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
+	sort.Strings(result.Missing)
+	sort.Strings(result.Stale)
+	sort.Strings(result.Untracked)
+	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
+
 	// Compute and check ratchets
 	computed, err := ComputeRatchets(repoRoot)
 	if err == nil {
-		result.Ratchets = CheckRatchets(manifest, computed)
+		result.Ratchets = CheckRatchets(manifest, computed, st.Superseded)
 		for _, r := range result.Ratchets {
 			if r.Violated {
 				result.Clean = false
@@ -167,11 +194,98 @@ func FormatResult(r *VerifyResult) string {
 		}
 	}
 
+	// Modified files: re-signing is offered only where it records what is
+	// committed and passes the ratchets.
+	var refresh, uncommitted, dropped []string
+	for _, f := range r.Files {
+		switch {
+		case f.HashMatch:
+		case f.NewAssert != nil && f.OldAssert != nil && *f.NewAssert < *f.OldAssert:
+			dropped = append(dropped, f.Path)
+		case f.MatchesHead:
+			refresh = append(refresh, f.Path)
+		default:
+			uncommitted = append(uncommitted, f.Path)
+		}
+	}
+	if len(refresh) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: the files above match HEAD; only their entries are out of date.")
+		fmt.Fprintln(&b, "  Review how they changed (git log -p -- <path>). If the content is")
+		fmt.Fprintln(&b, "  intended (e.g. it arrived by a merge or rebase), re-sign it:")
+		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): refresh integrity entries\" %s\n", pathArgs(refresh))
+	}
+	if len(uncommitted) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: these files have changes that are not committed:")
+		for _, p := range uncommitted {
+			fmt.Fprintf(&b, "    %s\n", p)
+		}
+		fmt.Fprintln(&b, "  Review them (git diff HEAD -- <path>) and commit them as a normal")
+		fmt.Fprintln(&b, "  change with rebar commit, or discard them (git restore <path>).")
+	}
+	if len(dropped) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: these test files have fewer assertions than their entries record:")
+		for _, p := range dropped {
+			fmt.Fprintf(&b, "    %s\n", p)
+		}
+		fmt.Fprintln(&b, "  Re-signing them fails the total_assertions ratchet. Restore the")
+		fmt.Fprintln(&b, "  assertions; or, if the drop is intended, commit it with")
+		fmt.Fprintln(&b, "  `rebar commit --allow-floor-drop -m <message> <paths>`, which records")
+		fmt.Fprintln(&b, "  a Ratchet-lowered: line for each floor it lowers.")
+	}
+
 	// Missing files
 	if len(r.Missing) > 0 {
+		stale := map[string]bool{}
+		for _, p := range r.Stale {
+			stale[p] = true
+		}
+		holding := map[string]bool{}
+		for _, p := range r.FloorHolding {
+			holding[p] = true
+		}
 		fmt.Fprintln(&b, "\nMissing (in manifest but not on disk):")
 		for _, p := range r.Missing {
-			fmt.Fprintf(&b, "  ✗ %s\n", p)
+			note := "deleted, not committed"
+			switch {
+			case r.NoHead:
+				note = "no git HEAD to compare against"
+			case holding[p]:
+				note = "deleted by an earlier commit; still counts toward the ratchet floors"
+			case stale[p]:
+				note = "deleted by an earlier commit"
+			}
+			fmt.Fprintf(&b, "  ✗ %s (%s)\n", p, note)
+		}
+		var harmless []string
+		for _, p := range r.Stale {
+			if !holding[p] {
+				harmless = append(harmless, p)
+			}
+		}
+		if len(harmless) > 0 {
+			fmt.Fprintln(&b, "\n  Fix: drop the entries of files renamed, moved or superseded by an")
+			fmt.Fprintln(&b, "  earlier commit (a successor is on disk, so no floor changes):")
+			if len(r.FloorHolding) == 0 {
+				fmt.Fprintln(&b, "    rebar commit --prune-missing -m \"chore(rebar): prune integrity entries of deleted files\"")
+			} else {
+				fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): prune integrity entries of deleted files\" %s\n", pathArgs(harmless))
+			}
+		}
+		if len(r.FloorHolding) > 0 {
+			fmt.Fprintln(&b, "\n  These contracts or tests were deleted outside rebar commit, so the")
+			fmt.Fprintln(&b, "  ratchets never judged the deletion; their entries keep the floors")
+			fmt.Fprintln(&b, "  where they were. Pruning them lowers contract_count, test_file_count")
+			fmt.Fprintln(&b, "  or total_assertions.")
+			fmt.Fprintln(&b, "  Fix: restore the files (git log --diff-filter=D -- <path> finds the")
+			fmt.Fprintln(&b, "  commit; git checkout <commit>^ -- <path>). If the deletion is")
+			fmt.Fprintln(&b, "  intended, record it; the commit gets a Ratchet-lowered: line per floor:")
+			fmt.Fprintln(&b, "    rebar commit --prune-missing --allow-floor-drop -m \"chore(rebar): record deleted contracts/tests\"")
+		}
+		if r.NoHead {
+			fmt.Fprintln(&b, "\n  Fix: restore the files. Without a git HEAD, rebar cannot tell whether")
+			fmt.Fprintln(&b, "  their deletion was committed, so it suggests no prune.")
+		} else if len(r.Missing) > len(r.Stale) {
+			fmt.Fprintln(&b, "\n  Fix: commit the deletion with rebar commit (git rm <path> first), or git restore <path>.")
 		}
 	}
 
@@ -181,6 +295,8 @@ func FormatResult(r *VerifyResult) string {
 		for _, p := range r.Untracked {
 			fmt.Fprintf(&b, "  ? %s\n", p)
 		}
+		fmt.Fprintln(&b, "\n  Fix: add their entries (git add any that git does not track yet):")
+		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): track protected files\" %s\n", pathArgs(r.Untracked))
 	}
 
 	// Ratchets
@@ -223,9 +339,29 @@ func FormatResult(r *VerifyResult) string {
 		if violations > 0 {
 			fmt.Fprintf(&b, "\nRESULT: %d integrity violation(s) detected\n", violations)
 		} else if len(r.Untracked) > 0 {
-			fmt.Fprintf(&b, "\nRESULT: %d untracked protected file(s) — run rebar commit to track\n", len(r.Untracked))
+			fmt.Fprintf(&b, "\nRESULT: %d untracked protected file(s) — name them in rebar commit to track\n", len(r.Untracked))
 		}
 	}
 
 	return b.String()
 }
+
+// pathArgs renders paths as command-line arguments for a fix hint, each
+// single-quoted for a POSIX shell: all of them when few enough to paste, else
+// a placeholder. A path with a control character (a newline, say) cannot be
+// pasted reliably, so it gets the placeholder too.
+func pathArgs(paths []string) string {
+	if len(paths) > 20 {
+		return "<paths listed above>"
+	}
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		if strings.IndexFunc(p, isControl) >= 0 {
+			return "<paths listed above>"
+		}
+		quoted[i] = "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+	}
+	return strings.Join(quoted, " ")
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

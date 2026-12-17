@@ -251,6 +251,80 @@ REBAR_TIER=3  # Enforced: + ground truth, strict steward
 
 ---
 
+## 🔐 Integrity Manifest (`.rebar/integrity.json`)
+
+### "`rebar verify` reports MODIFIED and Missing files after a merge or rebase"
+**Symptoms:** `rebar verify` lists protected files as `MODIFIED (hash
+mismatch)` that you never touched, and `Missing (in manifest but not on
+disk)` entries for contracts or tests that were renamed or deleted. Typical
+after resolving an `integrity.json` conflict by taking one side, a squash
+merge on the forge, or any commit made with plain `git commit`.
+
+**Cause:** `rebar commit` updates the entries of the files it commits. Content
+that reaches the branch another way keeps the old entry.
+
+**Fix (rebar v4.0.2 or later):** `rebar verify` prints the commands; they are:
+
+```bash
+# 1. Review what changed, then re-sign the files whose new content is intended.
+git log -p -- architecture/CONTRACT-FOO.1.2.md
+rebar commit -m "chore(rebar): refresh integrity entries" \
+  architecture/CONTRACT-FOO.1.2.md tests/test_foo.py
+
+# 2. Drop the entries of files renamed, moved or superseded by an earlier
+#    commit (neither on disk nor in HEAD, with a successor on disk).
+rebar commit --prune-missing -m "chore(rebar): prune integrity entries of deleted files"
+
+rebar verify --strict      # RESULT: Integrity verified ✓
+```
+
+Both run the pre-commit checks and the ratchets, change only
+`.rebar/integrity.json` when the named files are unchanged, and list every
+added, re-signed and pruned entry in the commit message (`Integrity-added:` /
+`Integrity-refreshed:` / `Integrity-pruned:`). Verify offers the re-sign
+command only for files whose working copy matches HEAD. A named file with
+uncommitted edits is committed like any other change, so the edit shows in the
+commit; one whose edit git does not stage (`assume-unchanged`,
+`skip-worktree`) is refused. Don't hand-edit `integrity.json`, and don't use
+`rebar init --force` for this: it generates a new salt and re-signs every
+file.
+
+**A contract or test deleted outright** (no other version of the contract,
+no file with the same content on disk) is listed as `deleted by an earlier
+commit; still counts toward the ratchet floors`, with the ratchet violation it
+causes. `--prune-missing` refuses it. Restore the file, or, if the deletion
+is intended, record it:
+
+```bash
+rebar commit --prune-missing --allow-floor-drop -m "test: retire test_foo"
+# message gains: Ratchet-lowered: test_file_count 12 -> 11
+```
+
+### "ratchet violation: contract_count is 3, minimum is 4 — cannot decrease"
+**Symptoms:** `rebar commit` fails on a ratchet although you added or renamed
+a contract and deleted none.
+
+**Cause:** before v4.0.2 the floor counted every manifest entry, including the
+stale entries of files already renamed (see above). Each one raised the floor
+above the number of contracts the repo has. From v4.0.2 a stale entry with a
+successor on disk (the same contract ID, or identical content) doesn't count;
+upgrade, then prune them as above.
+
+Deleting a tracked contract or test file is still judged by the ratchet,
+whether the deletion goes through `rebar commit` or arrives by plain git: the
+only way past it is `--allow-floor-drop`, which names each lowered floor in
+the commit message. [contract-supersession.md](practices/contract-supersession.md)
+keeps old versions on disk, marked `SUPERSEDED BY:`, rather than deleting
+them.
+
+### "`.rebar/integrity.json` conflicts during a rebase"
+Take either side (`git checkout --theirs .rebar/integrity.json` or
+`--ours`), `git add` it and continue the rebase. When the rebase is done, run
+`rebar verify` and apply the fixes it prints (above). Don't merge hashes by
+hand. See [busy-repos.md](practices/busy-repos.md#what-still-conflicts).
+
+---
+
 ## 🎯 Scaling & Adoption
 
 ### "Team members resist adoption"
