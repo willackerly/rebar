@@ -271,8 +271,8 @@ git log -p -- architecture/CONTRACT-FOO.1.2.md
 rebar commit -m "chore(rebar): refresh integrity entries" \
   architecture/CONTRACT-FOO.1.2.md tests/test_foo.py
 
-# 2. Drop the entries of files deleted by an earlier commit
-#    (neither on disk nor in HEAD).
+# 2. Drop the entries of files renamed, moved or superseded by an earlier
+#    commit (neither on disk nor in HEAD, with a successor on disk).
 rebar commit --prune-missing -m "chore(rebar): prune integrity entries of deleted files"
 
 rebar verify --strict      # RESULT: Integrity verified ✓
@@ -280,24 +280,42 @@ rebar verify --strict      # RESULT: Integrity verified ✓
 
 Both run the pre-commit checks and the ratchets, change only
 `.rebar/integrity.json` when the named files are unchanged, and list every
-re-signed and pruned path in the commit message (`Integrity-refreshed:` /
-`Integrity-pruned:`). A named file with uncommitted edits is committed like
-any other change, so the edit shows in the commit. Don't hand-edit
-`integrity.json`, and don't use `rebar init --force` for this: it generates a
-new salt and re-signs every file.
+added, re-signed and pruned entry in the commit message (`Integrity-added:` /
+`Integrity-refreshed:` / `Integrity-pruned:`). Verify offers the re-sign
+command only for files whose working copy matches HEAD. A named file with
+uncommitted edits is committed like any other change, so the edit shows in the
+commit; one whose edit git does not stage (`assume-unchanged`,
+`skip-worktree`) is refused. Don't hand-edit `integrity.json`, and don't use
+`rebar init --force` for this: it generates a new salt and re-signs every
+file.
+
+**A contract or test deleted outright** (no other version of the contract,
+no file with the same content on disk) is listed as `deleted by an earlier
+commit; still counts toward the ratchet floors`, with the ratchet violation it
+causes. `--prune-missing` refuses it. Restore the file, or, if the deletion
+is intended, record it:
+
+```bash
+rebar commit --prune-missing --allow-floor-drop -m "test: retire test_foo"
+# message gains: Ratchet-lowered: test_file_count 12 -> 11
+```
 
 ### "ratchet violation: contract_count is 3, minimum is 4 — cannot decrease"
 **Symptoms:** `rebar commit` fails on a ratchet although you added or renamed
 a contract and deleted none.
 
 **Cause:** before v4.0.2 the floor counted every manifest entry, including the
-stale entries of files already deleted (see above). Each one raised the floor
-above the number of contracts the repo has. From v4.0.2 stale entries don't
-count; upgrade, then prune them as above.
+stale entries of files already renamed (see above). Each one raised the floor
+above the number of contracts the repo has. From v4.0.2 a stale entry with a
+successor on disk (the same contract ID, or identical content) doesn't count;
+upgrade, then prune them as above.
 
-A commit that deletes a tracked contract or test file is still judged by the
-ratchet: [contract-supersession.md](practices/contract-supersession.md) keeps
-old versions on disk, marked `SUPERSEDED BY:`, rather than deleting them.
+Deleting a tracked contract or test file is still judged by the ratchet,
+whether the deletion goes through `rebar commit` or arrives by plain git: the
+only way past it is `--allow-floor-drop`, which names each lowered floor in
+the commit message. [contract-supersession.md](practices/contract-supersession.md)
+keeps old versions on disk, marked `SUPERSEDED BY:`, rather than deleting
+them.
 
 ### "`.rebar/integrity.json` conflicts during a rebase"
 Take either side (`git checkout --theirs .rebar/integrity.json` or

@@ -385,12 +385,19 @@ squash-merge), clean the manifest once with the commands it prints; see
 What changes:
 
 - `rebar commit -m "…" <paths>` re-signs named protected files that git has
-  nothing to stage for, and prunes the entry of a named file that is neither
-  on disk nor in HEAD; `--prune-missing` prunes all such entries. The commit
-  message gains `Integrity-refreshed:` / `Integrity-pruned:` lines.
-- Ratchet floors leave out those stale entries, so `contract_count` and
-  `test_file_count` floors can be lower than v4.0.1 reported. Floors stored
-  by pre-3.1 manifests (`ratchets` block) are unchanged.
+  nothing to stage for, provided the file on disk is exactly what HEAD
+  records, and prunes the entry of a named file that is neither on disk nor
+  in HEAD; `--prune-missing` prunes all such entries. The commit message
+  gains `Integrity-added:` / `Integrity-refreshed:` / `Integrity-pruned:`
+  lines.
+- Ratchet floors leave out the entries of files renamed, moved or superseded
+  by a new contract version outside `rebar commit` (a successor is on disk),
+  so `contract_count` and `test_file_count` floors can be lower than v4.0.1
+  reported. The entry of a contract or test deleted outright still counts:
+  pruning it is refused unless you pass `--allow-floor-drop`, which records a
+  `Ratchet-lowered:` line per lowered floor. Floors stored by pre-3.1
+  manifests (`ratchets` block) are unchanged, except that
+  `--allow-floor-drop` lowers one the commit goes below.
 - `rebar verify` prints a fix command under each kind of finding, sorts its
   lists, and no longer counts `__pycache__/test_*.pyc` as test files.
 

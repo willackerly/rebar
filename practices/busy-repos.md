@@ -35,8 +35,9 @@ With this version of the CLI and scripts, no setup is needed for these:
 - **Ratchet floors are derived.** The floor for `total_assertions` is the sum of
   the recorded per-file `assertion_count`; `contract_count` and
   `test_file_count` are the number of tracked entries. Entries of files that
-  are neither on disk nor in HEAD (left by merges that deleted them) don't
-  count (v4.0.2). Floors stored by older
+  are neither on disk nor in HEAD (left by merges that renamed them) don't
+  count when a successor is on disk: the same contract ID, or identical
+  content (v4.0.2). Floors stored by older
   versions stay as a frozen lower bound and are never raised. The first
   `rebar commit` after upgrading drops their `current` lines once; that edit is
   identical on every branch, so it merges cleanly.
@@ -86,8 +87,11 @@ that no longer match (`MODIFIED`) or name deleted files (`Missing … deleted by
 an earlier commit`), and verify prints the commands that fix them:
 `rebar commit -m "…" <paths>` re-signs named files whose committed content
 changed, and `rebar commit --prune-missing -m "…"` drops the entries of
-deleted files. Both go through the pre-commit checks and ratchets and list
-each path in the commit message. Don't hand-merge hashes. The same applies
+renamed or superseded files. Both go through the pre-commit checks and
+ratchets and list each path in the commit message. A contract or test the
+merge deleted outright keeps counting toward the floors; verify says so, and
+dropping its entry takes `--allow-floor-drop`, which names the lowered floors
+in the commit message. Don't hand-merge hashes. The same applies
 after a squash merge, or any commit made with plain `git commit`; see
 [TROUBLESHOOTING.md](../TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
 

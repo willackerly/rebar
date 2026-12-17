@@ -81,8 +81,12 @@ marker has a cost, so old versions get marked.
    rename (`git mv`, delete + add in one commit) is count-neutral and
    passes, but loses the history this step keeps. If an old version was
    removed by a merge or by plain git anyway, `rebar verify` lists its
-   entry as deleted by an earlier commit; `rebar commit --prune-missing`
-   drops it, naming it in the commit message.
+   entry as deleted by an earlier commit. While another version of the
+   same contract ID is on disk the entry no longer counts toward
+   `contract_count`, and `rebar commit --prune-missing` drops it, naming
+   it in the commit message. A contract deleted with no successor keeps
+   counting; dropping its entry takes `--allow-floor-drop`, which records
+   the lowered floor in the commit message.
 2. **Edit the new file:** update the `**Version:**` line, add the
    `SUPERSEDES:` line, make the actual contract changes, and append a row
    to the Change History table describing the change *and the migration*.
