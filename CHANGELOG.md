@@ -22,6 +22,39 @@ _Nothing yet._
 
 ---
 
+## v4.0.2 — 2026-12-16
+
+Repairing a drifted integrity manifest. Reported on v4.0.0 by a repo that
+rebases branches and squash-merges: `rebar verify` violations on main
+that no command could clear, and a contract rename tripped the
+`contract_count` ratchet. See
+[TROUBLESHOOTING.md § Integrity Manifest](TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
+`scripts/tests/integrity-drift.test.sh` rebuilds that state in a throwaway
+repo from synthetic files and checks each fix below.
+
+- **`rebar commit` re-signs named unchanged files.** A protected file named on
+  the command line that git has nothing to stage for (its content arrived by
+  a merge, rebase or plain `git commit`) gets its entry re-signed, or added if
+  it has none, instead of "nothing staged to commit". Entries that already
+  match are left alone. The commit message lists each path as
+  `Integrity-refreshed: <path>`.
+- **Pruning entries of deleted files.** A named file that is neither on disk
+  nor in HEAD loses its entry instead of failing with "pathspec did not
+  match"; `rebar commit --prune-missing` drops every such entry
+  (`Integrity-pruned: <path>`). Naming a file whose deletion `git rm` already
+  staged works too.
+- **Ratchet floors skip stale entries.** `contract_count`, `test_file_count`
+  and `total_assertions` floors no longer count entries of files already
+  deleted, which raised the floor above the repo's real count ("contract_count
+  is 3, minimum is 4" after a rename). Deleting a tracked contract or test
+  through `rebar commit` is still blocked.
+- **`rebar verify` names the fix** under MODIFIED, Missing (stale vs
+  uncommitted deletion) and Untracked findings, and sorts its lists.
+- **Python bytecode is not a test file:** `__pycache__/test_*.pyc` no longer
+  shows as an untracked protected file or counts toward `test_file_count`.
+
+---
+
 ## v4.0.1 — 2026-12-08
 
 - **Configurable contract filename prefix (#67):** Added `contract_prefix` in `.rebarrc` and `REBAR_CONTRACT_PREFIX` env override (defaults to `CONTRACT-`; supports `""` for unprefixed `<ID>.<MAJOR>.<MINOR>.md` or custom prefixes like `SPEC-`) across all checks, Steward, integrity scanner, Cold Start, `rebar audit`, `rebar context`, `rebar contract`, and `rebar run compute-registry`.
