@@ -155,8 +155,9 @@ before="$(cd "$R7" && g rev-parse HEAD)"
 out="$(rb7 commit --prune-missing -m "chore(rebar): prune")"
 check "T7: --prune-missing is refused" contains "$out" -F 'refusing to prune the entries of tests/test_example.py'
 check "T7: the refused prune made no commit" eval '[ "$(cd "$R7" && g rev-parse HEAD)" = "$before" ]'
-out="$(rb7 commit --prune-missing --allow-floor-drop -m "test: retire test_example")" \
-  || fail "T7: --allow-floor-drop: $out"
+out="$(rb7 commit --prune-missing --allow-floor-drop -m "test: retire test_example")"
+check "T7: --prune-missing --allow-floor-drop commits the recorded drop" \
+  eval '[ "$(cd "$R7" && g rev-parse HEAD)" != "$before" ]'
 msg="$(cd "$R7" && g log -1 --format=%B)"
 check "T7: --allow-floor-drop records Ratchet-lowered: test_file_count 2 -> 1" \
   contains "$msg" -F 'Ratchet-lowered: test_file_count 2 -> 1'
