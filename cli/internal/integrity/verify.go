@@ -3,6 +3,7 @@ package integrity
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -10,6 +11,7 @@ import (
 type VerifyResult struct {
 	Files     []FileResult
 	Missing   []string // in manifest but not on disk
+	Stale     []string // the subset of Missing that is not in HEAD either (deleted by an earlier commit)
 	Untracked []string // on disk but not in manifest
 	Ratchets  []RatchetResult
 	Clean     bool
@@ -56,6 +58,8 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
+	stale := StalePaths(repoRoot, manifest)
+
 	// Check each file in manifest
 	for cat, files := range manifest.Checksums {
 		for path, entry := range files {
@@ -63,6 +67,9 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 			currentHash, err := HashFile(fullPath)
 			if err != nil {
 				result.Missing = append(result.Missing, path)
+				if stale[path] {
+					result.Stale = append(result.Stale, path)
+				}
 				result.Clean = false
 				continue
 			}
@@ -112,10 +119,15 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
+	sort.Strings(result.Missing)
+	sort.Strings(result.Stale)
+	sort.Strings(result.Untracked)
+	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
+
 	// Compute and check ratchets
 	computed, err := ComputeRatchets(repoRoot)
 	if err == nil {
-		result.Ratchets = CheckRatchets(manifest, computed)
+		result.Ratchets = CheckRatchets(manifest, computed, stale)
 		for _, r := range result.Ratchets {
 			if r.Violated {
 				result.Clean = false

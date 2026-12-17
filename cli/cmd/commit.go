@@ -89,7 +89,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	// 4. Check ratchets against the floors recorded before this commit
 	computed, err := integrity.ComputeRatchets(cfg.RepoRoot)
 	if err == nil {
-		results := integrity.CheckRatchets(manifest, computed)
+		results := integrity.CheckRatchets(manifest, computed, integrity.StalePaths(cfg.RepoRoot, manifest))
 		for _, r := range results {
 			if r.Violated {
 				return fmt.Errorf("ratchet violation: %s is %d, minimum is %d — cannot decrease", r.Name, r.Current, r.Min)
