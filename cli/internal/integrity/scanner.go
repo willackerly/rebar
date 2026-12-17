@@ -81,7 +81,7 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 			}
 			if info.IsDir() {
 				name := info.Name()
-				if name == "node_modules" || name == "vendor" || name == "dist" || name == ".git" {
+				if name == "node_modules" || name == "vendor" || name == "dist" || name == ".git" || name == "__pycache__" {
 					return filepath.SkipDir
 				}
 				return nil
@@ -101,6 +101,11 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 }
 
 func isTestFile(name string) bool {
+	// Compiled Python (tests/__pycache__/test_x.cpython-311-pytest-9.2.0.pyc)
+	// matched test_* and was reported as an untracked protected file.
+	if strings.HasSuffix(name, ".pyc") || strings.HasSuffix(name, ".pyo") {
+		return false
+	}
 	// *.test.ts, *.test.js, *.test.tsx, *.spec.ts, etc.
 	if strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") {
 		return true
