@@ -1,0 +1,271 @@
+package cmd
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/willackerly/rebar/cli/internal/integrity"
+	"github.com/willackerly/rebar/cli/internal/testutil"
+)
+
+// refreshRepo is a committed repo whose manifest drifted the way a merge or
+// rebase leaves it (reproduced on rebar v4.0.0): an entry whose
+// recorded hash no longer matches the committed content, an entry for a
+// contract a plain-git commit deleted, and a committed contract with no
+// entry. Every contract on disk is otherwise tracked, so the contract_count
+// ratchet has no slack.
+func refreshRepo(t *testing.T) string {
+	t.Helper()
+	testutil.IsolateGitConfig(t)
+	repo := testutil.InitRepo(t)
+	// A project copy of pre-commit.sh wins over the install's, so the
+	// commit runs no real checks against this bare repo.
+	testutil.WriteExecutable(t, repo, "scripts/pre-commit.sh", "#!/bin/sh\nexit 0\n")
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-A.1.0.md", "# A\n")
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-B.1.0.md", "# B\n")
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-OLD.1.0.md", "# old\n")
+	testutil.WriteFile(t, repo, ".rebar/repo-id", "repo\n")
+	setupCfg(repo)
+	testutil.Git(t, repo, "add", "-A")
+	testutil.Git(t, repo, "commit", "-q", "-m", "base")
+
+	m := integrity.NewManifest("repo")
+	for _, p := range []string{"A", "B", "OLD"} {
+		path := "architecture/CONTRACT-" + p + ".1.0.md"
+		e := signedEntry(t, repo, path)
+		m.Checksums[integrity.CategoryContracts][path] = e
+	}
+	m.Checksums[integrity.CategoryEnforcement]["scripts/pre-commit.sh"] = signedEntry(t, repo, "scripts/pre-commit.sh")
+	// A's content changed in a commit rebar commit did not make.
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-A.1.0.md", "# A, edited on another branch\n")
+	// OLD was renamed to a new version by plain git: its entry is stale and
+	// the new file has none.
+	testutil.Git(t, repo, "mv", "architecture/CONTRACT-OLD.1.0.md", "architecture/CONTRACT-OLD.1.1.md")
+	if err := m.Save(cfg.RebarDir); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo, "add", "-A")
+	testutil.Git(t, repo, "commit", "-q", "-m", "merge that bypassed rebar commit")
+	return repo
+}
+
+func signedEntry(t *testing.T, repo, path string) integrity.FileEntry {
+	t.Helper()
+	h, err := integrity.HashFile(repo + "/" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return integrity.FileEntry{SHA256: h, Role: "architect"}
+}
+
+// entryJSON is the manifest's current entry for path, as Save writes it.
+func entryJSON(t *testing.T, path string) string {
+	t.Helper()
+	m, err := integrity.LoadManifest(cfg.RebarDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := m.Checksums[integrity.CategoryContracts][path]
+	if !ok {
+		t.Fatalf("no entry for %s", path)
+	}
+	b, err := json.MarshalIndent(e, "      ", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func runCommitWith(t *testing.T, msg string, prune bool, args ...string) error {
+	t.Helper()
+	commitMessage, commitRole, commitPruneMissing = msg, "", prune
+	t.Cleanup(func() { commitMessage, commitPruneMissing = "", false })
+	return runCommit(commitCmd, args)
+}
+
+func verifyRepo(t *testing.T, repo string) *integrity.VerifyResult {
+	t.Helper()
+	m, err := integrity.LoadManifest(cfg.RebarDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := integrity.Verify(repo, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// The repair: name the unchanged files to re-sign them, prune
+// the stale entry, and verify comes back clean. Before the fix the first
+// command failed with "nothing staged to commit" and naming the deleted file
+// with "pathspec did not match".
+func TestCommitRefreshesUnchangedFilesAndPrunesNamedDeletions(t *testing.T) {
+	repo := refreshRepo(t)
+	if r := verifyRepo(t, repo); r.Clean {
+		t.Fatal("fixture verifies clean; it should have drifted")
+	}
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+
+	err := runCommitWith(t, "chore(rebar): refresh integrity entries", false,
+		"architecture/CONTRACT-A.1.0.md", "architecture/CONTRACT-OLD.1.1.md",
+		"architecture/CONTRACT-OLD.1.0.md", "architecture/CONTRACT-B.1.0.md")
+	if err != nil {
+		t.Fatalf("rebar commit: %v", err)
+	}
+
+	if r := verifyRepo(t, repo); !r.Clean || len(r.Untracked) != 0 {
+		t.Fatalf("not clean after refresh: %s", integrity.FormatResult(r))
+	}
+	if files := testutil.Git(t, repo, "diff", "--name-only", head, "HEAD"); files != ".rebar/integrity.json" {
+		t.Errorf("refresh commit changed %q, want only the manifest", files)
+	}
+	msg := testutil.Git(t, repo, "log", "-1", "--format=%B")
+	for _, want := range []string{
+		"chore(rebar): refresh integrity entries\n\n",
+		"Integrity-refreshed: architecture/CONTRACT-A.1.0.md",
+		"Integrity-refreshed: architecture/CONTRACT-OLD.1.1.md",
+		"Integrity-pruned: architecture/CONTRACT-OLD.1.0.md",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("commit message lacks %q:\n%s", want, msg)
+		}
+	}
+	// B was already current: not rewritten, not listed.
+	if strings.Contains(msg, "CONTRACT-B") {
+		t.Errorf("an already-current entry is listed:\n%s", msg)
+	}
+	before := testutil.Git(t, repo, "show", head+":.rebar/integrity.json")
+	if !strings.Contains(before, entryJSON(t, "architecture/CONTRACT-B.1.0.md")) {
+		t.Error("the already-current entry of CONTRACT-B was rewritten")
+	}
+}
+
+// --prune-missing drops the entries of files deleted by an earlier commit
+// and leaves the others alone.
+func TestCommitPruneMissing(t *testing.T) {
+	repo := refreshRepo(t)
+	if err := runCommitWith(t, "chore(rebar): prune", true); err != nil {
+		t.Fatalf("rebar commit --prune-missing: %v", err)
+	}
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	c := m.Checksums[integrity.CategoryContracts]
+	if _, ok := c["architecture/CONTRACT-OLD.1.0.md"]; ok {
+		t.Error("stale entry survived --prune-missing")
+	}
+	for _, keep := range []string{"architecture/CONTRACT-A.1.0.md", "architecture/CONTRACT-B.1.0.md"} {
+		if _, ok := c[keep]; !ok {
+			t.Errorf("%s lost its entry", keep)
+		}
+	}
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.Contains(msg, "Integrity-pruned: architecture/CONTRACT-OLD.1.0.md") {
+		t.Errorf("prune not listed in the message:\n%s", msg)
+	}
+}
+
+func TestCommitPruneMissingKeepsUncommittedDeletions(t *testing.T) {
+	repo := refreshRepo(t)
+	if err := runCommitWith(t, "prune", true); err != nil {
+		t.Fatal(err)
+	}
+	// B deleted in the working tree only: still in HEAD, so its deletion is
+	// not committed yet and its entry is not stale.
+	testutil.Run(t, repo, "rm", "architecture/CONTRACT-B.1.0.md")
+	err := runCommitWith(t, "prune again", true)
+	if err == nil || !strings.Contains(err.Error(), "nothing staged") {
+		t.Fatalf("--prune-missing with only an uncommitted deletion: err = %v, want nothing staged", err)
+	}
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	if _, ok := m.Checksums[integrity.CategoryContracts]["architecture/CONTRACT-B.1.0.md"]; !ok {
+		t.Error("--prune-missing dropped the entry of a file still in HEAD")
+	}
+}
+
+// Naming a file whose deletion `git rm` already staged used to fail in
+// `git add` with "pathspec did not match".
+func TestCommitNamesAStagedDeletion(t *testing.T) {
+	repo := refreshRepo(t)
+	if err := runCommitWith(t, "prune", true); err != nil {
+		t.Fatal(err)
+	}
+	// Give the contracts ratchet slack, so the deletion itself is allowed.
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-C.1.0.md", "# C\n")
+	if err := runCommitWith(t, "add C", false, "architecture/CONTRACT-C.1.0.md"); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-D.1.0.md", "# D\n")
+	testutil.Git(t, repo, "add", "architecture/CONTRACT-D.1.0.md")
+	testutil.Git(t, repo, "commit", "-q", "-m", "D outside rebar")
+	testutil.Git(t, repo, "rm", "-q", "architecture/CONTRACT-C.1.0.md")
+	if err := runCommitWith(t, "remove C", false, "architecture/CONTRACT-C.1.0.md"); err != nil {
+		t.Fatalf("rebar commit <staged deletion>: %v", err)
+	}
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	if _, ok := m.Checksums[integrity.CategoryContracts]["architecture/CONTRACT-C.1.0.md"]; ok {
+		t.Error("deleted contract kept its entry")
+	}
+}
+
+// Re-signing records what is committed; it cannot slip in an edit. A named
+// file with an uncommitted edit is staged and committed like any change, so
+// the edit is in the commit's diff, not hidden in a manifest-only commit.
+func TestCommitRefreshDoesNotHideEdits(t *testing.T) {
+	repo := refreshRepo(t)
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-B.1.0.md", "# B, edited\n")
+	if err := runCommitWith(t, "edit B", false, "architecture/CONTRACT-B.1.0.md"); err != nil {
+		t.Fatal(err)
+	}
+	files := testutil.Git(t, repo, "show", "--name-only", "--format=", "HEAD")
+	if !strings.Contains(files, "architecture/CONTRACT-B.1.0.md") {
+		t.Errorf("the edit is not in the commit: %q", files)
+	}
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); strings.Contains(msg, "Integrity-refreshed") {
+		t.Errorf("a content change was labeled a refresh:\n%s", msg)
+	}
+}
+
+// Naming only files whose entries are current commits nothing.
+func TestCommitRefreshAlreadyCurrentIsANoOp(t *testing.T) {
+	repo := refreshRepo(t)
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	if err := runCommitWith(t, "nothing to do", false, "architecture/CONTRACT-B.1.0.md"); err != nil {
+		t.Fatalf("rebar commit <current file>: %v", err)
+	}
+	if now := testutil.Git(t, repo, "rev-parse", "HEAD"); now != head {
+		t.Error("a no-op refresh made a commit")
+	}
+}
+
+// The contract_count floor ignores stale entries, so a contract rename after
+// a stale entry no longer trips the ratchet (v4.0.0: "contract_count is
+// 3, minimum is 4") — but deleting a tracked contract through rebar commit
+// is still judged by it.
+func TestCommitContractRatchetWithStaleEntries(t *testing.T) {
+	repo := refreshRepo(t)
+	// Track OLD.1.1 so every contract on disk has an entry (no slack), but
+	// leave the stale OLD.1.0 entry: 4 entries, 3 files.
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	m.Checksums[integrity.CategoryContracts]["architecture/CONTRACT-OLD.1.1.md"] = signedEntry(t, repo, "architecture/CONTRACT-OLD.1.1.md")
+	if err := m.Save(cfg.RebarDir); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo, "commit", "-q", "-am", "track OLD.1.1")
+
+	// A rename: delete one version, add the next.
+	testutil.Git(t, repo, "mv", "architecture/CONTRACT-B.1.0.md", "architecture/CONTRACT-B.1.1.md")
+	if err := runCommitWith(t, "contract(B): 1.1", false); err != nil {
+		t.Fatalf("rename tripped the ratchet: %v", err)
+	}
+	testutil.WriteFile(t, repo, "notes.txt", "later\n")
+	if err := runCommitWith(t, "a later commit", false, "notes.txt"); err != nil {
+		t.Fatalf("commit after the rename: %v", err)
+	}
+
+	// Deleting a tracked contract outright still decreases contract_count.
+	testutil.Git(t, repo, "rm", "-q", "architecture/CONTRACT-A.1.0.md")
+	err := runCommitWith(t, "drop A", false)
+	if err == nil || !strings.Contains(err.Error(), "ratchet violation: contract_count is 2, minimum is 3") {
+		t.Fatalf("deleting a tracked contract: err = %v, want a contract_count violation", err)
+	}
+}

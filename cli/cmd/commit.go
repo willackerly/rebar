@@ -5,15 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/willackerly/rebar/cli/internal/gitx"
 	"github.com/willackerly/rebar/cli/internal/integrity"
 )
 
 var commitMessage string
 var commitRole string
+var commitPruneMissing bool
 
 var commitCmd = &cobra.Command{
 	Use:   "commit [files...]",
@@ -23,13 +26,24 @@ var commitCmd = &cobra.Command{
   - Updates integrity hashes for protected files
   - Checks ratchets (assertion counts cannot decrease)
   - Changes only the manifest entries of staged files, so branches merge cleanly
-  - NO --no-verify flag exists`,
+  - NO --no-verify flag exists
+
+Refreshing the manifest after a merge or rebase:
+  A protected file named on the command line is re-signed even when git has
+  nothing to stage for it (its content is already committed, e.g. it arrived
+  by a merge, rebase or squash merge that rebar commit did not make). A named
+  file that is gone from disk and from git loses its manifest entry.
+  --prune-missing drops every entry whose file is neither on disk nor in HEAD.
+  Such a commit may change only .rebar/integrity.json; its message lists each
+  re-signed and pruned path (Integrity-refreshed: / Integrity-pruned:).`,
 	RunE: runCommit,
 }
 
 func init() {
 	commitCmd.Flags().StringVarP(&commitMessage, "message", "m", "", "commit message")
 	commitCmd.Flags().StringVar(&commitRole, "role", "", "override role for HMAC signing")
+	commitCmd.Flags().BoolVar(&commitPruneMissing, "prune-missing", false,
+		"drop manifest entries of files that are neither on disk nor in HEAD (deleted by an earlier commit)")
 }
 
 func runCommit(cmd *cobra.Command, args []string) error {
@@ -61,35 +75,57 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	salt, _ := integrity.LoadSalt(cfg.RebarDir)
 
-	// 3. Get staged files
-	stagedOut, err := exec.Command("git", "-C", cfg.RepoRoot, "diff", "--cached", "--name-only").Output()
-	if err != nil {
-		return fmt.Errorf("getting staged files: %w", err)
-	}
+	// Entries of files already gone from the project (not on disk, not in
+	// HEAD), computed before anything is staged. They never count toward
+	// the ratchet floors, and --prune-missing / a named path removes them.
+	stale := integrity.StalePaths(cfg.RepoRoot, manifest)
 
-	// Also stage any files passed as args
-	if len(args) > 0 {
-		addCmd := exec.Command("git", append([]string{"-C", cfg.RepoRoot, "add"}, args...)...)
+	// 3. Stage the files passed as args. A named path that is gone from disk
+	// and from the index cannot be staged ("pathspec did not match"); if its
+	// manifest entry is stale it is a prune request, else an error.
+	named := make([]string, 0, len(args))
+	var toAdd, prune []string
+	for _, arg := range args {
+		path := repoRelative(cfg.RepoRoot, arg)
+		named = append(named, path)
+		if stale[path] {
+			prune = append(prune, path)
+			continue
+		}
+		if deletionStaged(cfg.RepoRoot, path) {
+			continue // git add would fail; the staged deletion is pruned below
+		}
+		toAdd = append(toAdd, arg)
+	}
+	if len(toAdd) > 0 {
+		addCmd := exec.Command("git", append([]string{"-C", cfg.RepoRoot, "add", "--"}, toAdd...)...)
 		if out, err := addCmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("staging files: %s", string(out))
 		}
-		// Re-read staged files
-		stagedOut, _ = exec.Command("git", "-C", cfg.RepoRoot, "diff", "--cached", "--name-only").Output()
+	}
+	if commitPruneMissing {
+		for path := range stale {
+			prune = append(prune, path)
+		}
+	}
+	prune = uniqueSorted(prune)
+
+	stagedOut, err := exec.Command("git", "-C", cfg.RepoRoot, "diff", "--cached", "--name-only", "-z").Output()
+	if err != nil {
+		return fmt.Errorf("getting staged files: %w", err)
+	}
+	staged := splitNul(string(stagedOut))
+	stagedSet := map[string]bool{}
+	for _, f := range staged {
+		stagedSet[f] = true
 	}
 
-	staged := strings.Split(strings.TrimSpace(string(stagedOut)), "\n")
-	if len(staged) == 1 && staged[0] == "" {
-		staged = nil
-	}
-
-	if len(staged) == 0 {
-		return fmt.Errorf("nothing staged to commit — stage files first or pass them as arguments")
-	}
-
-	// 4. Check ratchets against the floors recorded before this commit
+	// 4. Check ratchets against the floors recorded before this commit,
+	// leaving out the stale entries: they count files the project no
+	// longer has, and inflated contract_count after renames.
 	computed, err := integrity.ComputeRatchets(cfg.RepoRoot)
 	if err == nil {
-		results := integrity.CheckRatchets(manifest, computed, integrity.StalePaths(cfg.RepoRoot, manifest))
+		results := integrity.CheckRatchets(manifest, computed, stale)
 		for _, r := range results {
 			if r.Violated {
 				return fmt.Errorf("ratchet violation: %s is %d, minimum is %d — cannot decrease", r.Name, r.Current, r.Min)
@@ -97,7 +133,11 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// 5. Update hashes for staged protected files
+	// 5. Update hashes for staged protected files, and re-sign the named
+	// protected files git had nothing to stage for. The latter are
+	// unchanged against HEAD (git add above found nothing to stage), so
+	// their content is what is already committed: re-signing them records
+	// the committed state; it cannot bless an uncommitted edit.
 	protectedFiles, _ := integrity.ScanProtectedFiles(cfg.RepoRoot)
 	protectedSet := map[string]string{} // path → category
 	for cat, paths := range protectedFiles {
@@ -106,48 +146,91 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	sign := func(file, cat string) (integrity.FileEntry, error) {
+		fullPath := filepath.Join(cfg.RepoRoot, file)
+		hash, err := integrity.HashFile(fullPath)
+		if err != nil {
+			return integrity.FileEntry{}, err
+		}
+		role := commitRole
+		if role == "" {
+			role = integrity.DefaultRoleForCategory(cat)
+		}
+		entry := integrity.FileEntry{
+			SHA256:     hash,
+			Role:       role,
+			ModifiedAt: time.Now().UTC(),
+		}
+		if salt != nil {
+			roleSalt := integrity.ComputeRoleSalt(salt, role)
+			entry.RoleHMAC = integrity.ComputeRoleHMAC(roleSalt, hash)
+		}
+		if cat == integrity.CategoryTests {
+			if count, err := integrity.CountAssertions(fullPath); err == nil {
+				entry.AssertCount = &count
+			}
+		}
+		return entry, nil
+	}
+	put := func(cat, file string, entry integrity.FileEntry) {
+		if manifest.Checksums[cat] == nil {
+			manifest.Checksums[cat] = map[string]integrity.FileEntry{}
+		}
+		manifest.Checksums[cat][file] = entry
+	}
+
 	updated := 0
 	for _, file := range staged {
 		cat, isProtected := protectedSet[file]
 		if !isProtected {
 			continue
 		}
-
-		fullPath := filepath.Join(cfg.RepoRoot, file)
-		hash, err := integrity.HashFile(fullPath)
+		entry, err := sign(file, cat)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not hash %s: %v\n", file, err)
 			continue
 		}
-
-		role := commitRole
-		if role == "" {
-			role = integrity.DefaultRoleForCategory(cat)
-		}
-
-		entry := integrity.FileEntry{
-			SHA256:     hash,
-			Role:       role,
-			ModifiedAt: time.Now().UTC(),
-		}
-
-		if salt != nil {
-			roleSalt := integrity.ComputeRoleSalt(salt, role)
-			entry.RoleHMAC = integrity.ComputeRoleHMAC(roleSalt, hash)
-		}
-
-		if cat == integrity.CategoryTests {
-			count, err := integrity.CountAssertions(fullPath)
-			if err == nil {
-				entry.AssertCount = &count
-			}
-		}
-
-		if manifest.Checksums[cat] == nil {
-			manifest.Checksums[cat] = map[string]integrity.FileEntry{}
-		}
-		manifest.Checksums[cat][file] = entry
+		put(cat, file, entry)
 		updated++
+	}
+
+	var refreshed, current []string
+	for _, file := range uniqueSorted(named) {
+		if stagedSet[file] || stale[file] {
+			continue
+		}
+		cat, isProtected := protectedSet[file]
+		if !isProtected {
+			continue
+		}
+		entry, err := sign(file, cat)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not hash %s: %v\n", file, err)
+			continue
+		}
+		if old, ok := manifest.Checksums[cat][file]; ok && old.SHA256 == entry.SHA256 {
+			// Already current: leave the entry (and its modified_at) alone,
+			// so a refresh never rewrites lines other branches also touch.
+			current = append(current, file)
+			continue
+		}
+		put(cat, file, entry)
+		refreshed = append(refreshed, file)
+	}
+
+	for _, path := range prune {
+		for _, files := range manifest.Checksums {
+			delete(files, path)
+		}
+	}
+
+	if len(staged) == 0 && len(refreshed) == 0 && len(prune) == 0 {
+		if len(current) > 0 {
+			fmt.Printf("Integrity: entries already current for %s — nothing to commit\n", strings.Join(current, ", "))
+			return nil
+		}
+		return fmt.Errorf("nothing staged to commit — stage files first or pass them as arguments\n" +
+			"(after a merge or rebase: name unchanged protected files to re-sign them, or use --prune-missing; see 'rebar verify')")
 	}
 
 	// Staged deletions (a rename counts as delete + add) leave the manifest:
@@ -166,8 +249,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("staging manifest: %s", string(out))
 	}
 
-	// 7. Commit
-	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", commitMessage)
+	// 7. Commit. Re-signed and pruned entries are named in the message, so
+	// a manifest-only commit says what it changed and why in `git log`.
+	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, refreshed, prune))
 	gitCommit.Stdout = os.Stdout
 	gitCommit.Stderr = os.Stderr
 	if err := gitCommit.Run(); err != nil {
@@ -177,6 +261,12 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	if updated > 0 {
 		fmt.Printf("Integrity: %d protected file(s) updated in manifest\n", updated)
 	}
+	if len(refreshed) > 0 {
+		fmt.Printf("Integrity: %d protected file(s) signed without a content change\n", len(refreshed))
+	}
+	if len(prune) > 0 {
+		fmt.Printf("Integrity: %d entr(ies) of files deleted by an earlier commit pruned\n", len(prune))
+	}
 	if pruned > 0 {
 		fmt.Printf("Integrity: %d deleted file(s) removed from manifest\n", pruned)
 	}
@@ -185,6 +275,75 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	checkSessionCheckpoint(cfg.RepoRoot)
 
 	return nil
+}
+
+// integrityMessage appends one trailer line per re-signed and pruned path to
+// the commit message, so a commit that changes only the manifest records
+// which entries it rewrote.
+func integrityMessage(msg string, refreshed, pruned []string) string {
+	if len(refreshed) == 0 && len(pruned) == 0 {
+		return msg
+	}
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(msg, "\n"))
+	b.WriteString("\n\n")
+	for _, p := range refreshed {
+		b.WriteString("Integrity-refreshed: " + p + "\n")
+	}
+	for _, p := range pruned {
+		b.WriteString("Integrity-pruned: " + p + "\n")
+	}
+	return b.String()
+}
+
+// repoRelative turns a command-line path into the repo-relative, slash-
+// separated form the manifest uses. Relative paths are taken from the repo
+// root, as `git -C <root> add` takes them.
+func repoRelative(root, arg string) string {
+	p := arg
+	if filepath.IsAbs(p) {
+		if rel, err := filepath.Rel(root, p); err == nil {
+			p = rel
+		}
+	}
+	return filepath.ToSlash(filepath.Clean(p))
+}
+
+// deletionStaged reports whether path is gone from disk and from the index
+// but still in HEAD: `git rm` has run, and `git add <path>` would fail with
+// "pathspec did not match".
+func deletionStaged(root, path string) bool {
+	if _, err := os.Lstat(filepath.Join(root, path)); err == nil {
+		return false
+	}
+	if out, _ := gitx.Run(root, nil, "--literal-pathspecs", "ls-files", "-z", "--", path); out != "" {
+		return false
+	}
+	_, code := gitx.Run(root, nil, "cat-file", "-e", "HEAD:"+path)
+	return code == 0
+}
+
+func uniqueSorted(in []string) []string {
+	set := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if !set[s] {
+			set[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func splitNul(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, "\x00") {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // checkSessionCheckpoint emits a warning if it's been many commits since
