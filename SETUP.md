@@ -16,10 +16,10 @@ parts to adopt.
 ## Install rebar
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/willackerly/rebar/v4.0.0/setup-rebar.sh | bash -s -- v4.0.0
+curl -fsSL https://raw.githubusercontent.com/willackerly/rebar/v4.0.2/setup-rebar.sh | bash -s -- v4.0.2
 ```
 
-That installs v4.0.0, the latest stable release, and puts `~/.rebar/current/bin` (`rebar`, `ask`,
+That installs v4.0.2, the latest stable release, and puts `~/.rebar/current/bin` (`rebar`, `ask`,
 `ask-mcp-server`) on your PATH via your shell RC; open a new terminal (or
 source the RC) and check with `rebar version`. Fetch `setup-rebar.sh` from the
 tag you install, as above: the copy on `main` is whatever `main` holds. With no
@@ -32,13 +32,13 @@ published as a Release, and draft Releases, never count. Variants (`…` is the
 
 | Command | Installs |
 |---------|----------|
-| `… \| bash -s -- v4.0.0` | that release (`v3.1.2` for the 3.1 line) |
+| `… \| bash -s -- v4.0.2` | that release (`v3.1.2` for the 3.1 line) |
 | `… \| bash -s -- --pre` | the newest published release, pre-releases included |
 | `… \| bash -s -- main` | a branch, built from source; `rebar version` says `main@<sha>` |
-| `… \| bash -s -- v4.0.0 --no-switch` | side by side, without changing the active version |
-| `… \| bash -s -- v4.0.0 --source` | from source with your Go (needed for a tag without prebuilt assets) |
-| `… \| bash -s -- v4.0.0 --dir /opt/rebar` | under `/opt/rebar` instead of `~/.rebar` (CI); your shell RC is left alone |
-| `… \| bash -s -- v4.0.0 --no-modify-rc` | in `~/.rebar` without editing your shell RC |
+| `… \| bash -s -- v4.0.2 --no-switch` | side by side, without changing the active version |
+| `… \| bash -s -- v4.0.2 --source` | from source with your Go (needed for a tag without prebuilt assets) |
+| `… \| bash -s -- v4.0.2 --dir /opt/rebar` | under `/opt/rebar` instead of `~/.rebar` (CI); your shell RC is left alone |
+| `… \| bash -s -- v4.0.2 --no-modify-rc` | in `~/.rebar` without editing your shell RC |
 
 **Your shell RC.** The installer runs the version's `rebar-install`, which
 adds `~/.rebar/current/bin` (and the shell completions) to the RC file your
@@ -91,7 +91,7 @@ that already uses rebar: [UPGRADING.md](UPGRADING.md).
 
 Release candidates are tags like `v4.1.0-rc.1` (4.0's were `v4.0.0-rc.1`
 and `-rc.2`), published as GitHub pre-releases; the default "latest" install
-skips them. There is no open candidate now: v4.0.0 is the current release.
+skips them. There is no open candidate now: v4.0.2 is the current release.
 For a future one, use the installer from the candidate's own tag (or `--pre`
 for the newest pre-release), for example:
 
@@ -133,7 +133,7 @@ binary of the version you pin, no rebar tree and no `REBAR_ROOT`.
       - uses: actions/checkout@v4
       - name: Install rebar
         env:
-          REBAR_VERSION: v4.0.0   # the release this repository pins
+          REBAR_VERSION: v4.0.2   # the release this repository pins
         run: |
           curl -fsSL "https://raw.githubusercontent.com/willackerly/rebar/${REBAR_VERSION}/setup-rebar.sh" \
             | bash -s -- "$REBAR_VERSION" --dir "$RUNNER_TEMP/rebar"
@@ -164,11 +164,11 @@ means a release asset replaced later cannot reach your CI.
 # Usage: scripts/rebar.sh check | run <check> | ...
 set -euo pipefail
 
-REBAR_PIN="v4.0.0"   # a release from 4.0 on (self-contained binary)
+REBAR_PIN="v4.0.2"   # a release from 4.0 on (self-contained binary)
 # The pinned release's rebar_<ver>_checksums.txt (at least this platform's
 # binary line); a download that does not match is refused.
 REBAR_SHA256="
-paste-the-lines-of-rebar_4.0.0_checksums.txt-here  rebar_4.0.0_linux_amd64
+paste-the-lines-of-rebar_4.0.2_checksums.txt-here  rebar_4.0.2_linux_amd64
 "
 REBAR_RELEASES="${REBAR_RELEASES:-https://github.com/willackerly/rebar/releases/download}"
 ROOT="${REBAR_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rebar}/$REBAR_PIN"
@@ -208,8 +208,8 @@ When you change `REBAR_PIN`, paste that release's
 build provenance:
 
 ```bash
-gh release download v4.0.0 -R willackerly/rebar -p 'rebar_4.0.0_checksums.txt'
-gh attestation verify rebar_4.0.0_checksums.txt --repo willackerly/rebar
+gh release download v4.0.2 -R willackerly/rebar -p 'rebar_4.0.2_checksums.txt'
+gh attestation verify rebar_4.0.2_checksums.txt --repo willackerly/rebar
 ```
 
 (`gh attestation verify <binary> --repo willackerly/rebar` checks a
@@ -361,7 +361,7 @@ The universal first-read. Every agent, every session, no exceptions.
 
 1. **Rebar badge** — First line after `# Title` MUST be the rebar badge:
    ```markdown
-   > **rebar v4.0.0** | **Tier 2: ADOPTED**
+   > **rebar v4.0.2** | **Tier 2: ADOPTED**
    ```
    This is validated by `check-compliance` (part of `rebar check`) against
    `.rebar-version`. Update both when you upgrade rebar
