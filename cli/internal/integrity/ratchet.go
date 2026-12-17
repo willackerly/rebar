@@ -42,17 +42,18 @@ func ComputeRatchets(repoRoot string) (map[string]int, error) {
 // test files. Deriving floors (instead of storing a raised minimum) keeps
 // commits from rewriting a shared aggregate line that every branch touches.
 //
-// Entries in stale (see StalePaths: the file is neither on disk nor in HEAD)
-// are left out. They record files that are already gone from the project, so
-// counting them raises the floor above anything the repo can reach: after a
-// contract rename the next commit failed with "contract_count is 3, minimum
-// is 4", one per stale entry. A deletion still in progress (the file is in
-// HEAD) keeps its entry in the floor, so the commit that deletes a contract or
-// a test is judged by the ratchet as before.
-func DerivedFloors(manifest *Manifest, stale map[string]bool) map[string]int {
+// Entries in exclude are left out: the superseded stale entries (see
+// Stale.Superseded), whose file was renamed, moved or replaced by a new
+// version outside rebar commit while its successor is on disk. Counting them
+// raised the floor above anything the repo can reach: after a contract rename
+// the next commit failed with "contract_count is 3, minimum is 4", one per
+// stale entry. A stale entry with no successor still counts, so a contract or
+// test deleted outright outside rebar commit keeps its floor until the
+// deletion is recorded with --allow-floor-drop.
+func DerivedFloors(manifest *Manifest, exclude map[string]bool) map[string]int {
 	totalAssertions, contracts, tests := 0, 0, 0
 	for path, entry := range manifest.Checksums[CategoryTests] {
-		if stale[path] {
+		if exclude[path] {
 			continue
 		}
 		tests++
@@ -61,7 +62,7 @@ func DerivedFloors(manifest *Manifest, stale map[string]bool) map[string]int {
 		}
 	}
 	for path := range manifest.Checksums[CategoryContracts] {
-		if !stale[path] {
+		if !exclude[path] {
 			contracts++
 		}
 	}
@@ -72,17 +73,24 @@ func DerivedFloors(manifest *Manifest, stale map[string]bool) map[string]int {
 	}
 }
 
-// CheckRatchets compares computed values against the manifest's floors,
-// leaving out the stale entries (nil: none).
-// A floor is the larger of the derived floor and any legacy stored minimum.
-// Returns results sorted by name, with Violated=true if current < floor.
-func CheckRatchets(manifest *Manifest, computed map[string]int, stale map[string]bool) []RatchetResult {
-	floors := DerivedFloors(manifest, stale)
+// Floors are the floors the ratchets enforce: for each metric, the larger of
+// the derived floor (entries in exclude left out) and any legacy stored
+// minimum.
+func Floors(manifest *Manifest, exclude map[string]bool) map[string]int {
+	floors := DerivedFloors(manifest, exclude)
 	for name, r := range manifest.Ratchets {
 		if r.Min > floors[name] {
 			floors[name] = r.Min
 		}
 	}
+	return floors
+}
+
+// CheckRatchets compares computed values against the manifest's floors
+// (see Floors), leaving out the entries in exclude (nil: none).
+// Returns results sorted by name, with Violated=true if current < floor.
+func CheckRatchets(manifest *Manifest, computed map[string]int, exclude map[string]bool) []RatchetResult {
+	floors := Floors(manifest, exclude)
 
 	names := make([]string, 0, len(floors))
 	for name := range floors {

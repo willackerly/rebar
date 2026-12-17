@@ -79,8 +79,16 @@ func entryJSON(t *testing.T, path string) string {
 
 func runCommitWith(t *testing.T, msg string, prune bool, args ...string) error {
 	t.Helper()
-	commitMessage, commitRole, commitPruneMissing = msg, "", prune
-	t.Cleanup(func() { commitMessage, commitPruneMissing = "", false })
+	commitMessage, commitRole, commitPruneMissing, commitAllowFloorDrop = msg, "", prune, false
+	t.Cleanup(func() { commitMessage, commitPruneMissing, commitAllowFloorDrop = "", false, false })
+	return runCommit(commitCmd, args)
+}
+
+// runCommitFloorDrop is runCommitWith with --allow-floor-drop.
+func runCommitFloorDrop(t *testing.T, msg string, prune bool, args ...string) error {
+	t.Helper()
+	commitMessage, commitRole, commitPruneMissing, commitAllowFloorDrop = msg, "", prune, true
+	t.Cleanup(func() { commitMessage, commitPruneMissing, commitAllowFloorDrop = "", false, false })
 	return runCommit(commitCmd, args)
 }
 
@@ -132,9 +140,10 @@ func TestCommitRefreshesUnchangedFilesAndPrunesNamedDeletions(t *testing.T) {
 			t.Errorf("commit message lacks %q:\n%s", want, msg)
 		}
 	}
-	// B was already current: not rewritten, not listed.
-	if strings.Contains(msg, "CONTRACT-B") {
-		t.Errorf("an already-current entry is listed:\n%s", msg)
+	// B was already current: not rewritten, not listed. The rename is
+	// neutral: no floor was lowered.
+	if strings.Contains(msg, "CONTRACT-B") || strings.Contains(msg, "Ratchet-lowered") {
+		t.Errorf("an already-current entry or a floor drop is listed:\n%s", msg)
 	}
 	before := testutil.Git(t, repo, "show", head+":.rebar/integrity.json")
 	if !strings.Contains(before, entryJSON(t, "architecture/CONTRACT-B.1.0.md")) {
@@ -267,5 +276,152 @@ func TestCommitContractRatchetWithStaleEntries(t *testing.T) {
 	err := runCommitWith(t, "drop A", false)
 	if err == nil || !strings.Contains(err.Error(), "ratchet violation: contract_count is 2, minimum is 3") {
 		t.Fatalf("deleting a tracked contract: err = %v, want a contract_count violation", err)
+	}
+}
+
+// testsRepo is a committed repo with two tracked test files and a contract,
+// every one of them with a current entry.
+func testsRepo(t *testing.T) string {
+	t.Helper()
+	testutil.IsolateGitConfig(t)
+	repo := testutil.InitRepo(t)
+	testutil.WriteExecutable(t, repo, "scripts/pre-commit.sh", "#!/bin/sh\nexit 0\n")
+	testutil.WriteFile(t, repo, "tests/test_a.py", "def test_a():\n    assert 1\n    assert 2\n")
+	testutil.WriteFile(t, repo, "tests/test_b.py", "def test_b():\n    assert 3\n")
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-A.1.0.md", "# A\n")
+	testutil.WriteFile(t, repo, ".rebar/repo-id", "repo\n")
+	setupCfg(repo)
+	testutil.Git(t, repo, "add", "-A")
+	testutil.Git(t, repo, "commit", "-q", "-m", "base")
+	if err := runCommitWith(t, "track", false, "tests/test_a.py", "tests/test_b.py", "architecture/CONTRACT-A.1.0.md", "scripts/pre-commit.sh"); err != nil {
+		t.Fatal(err)
+	}
+	if r := verifyRepo(t, repo); !r.Clean {
+		t.Fatalf("fixture not clean: %s", integrity.FormatResult(r))
+	}
+	return repo
+}
+
+// A test deleted by a plain git commit keeps its floors: --prune-missing
+// refuses to drop its entry (v4.0.2's first cut pruned it and verify went
+// green with test_file_count and total_assertions lowered). Only
+// --allow-floor-drop records the drop, with a Ratchet-lowered: line per floor.
+func TestCommitPruneOfDeletedTestNeedsAllowFloorDrop(t *testing.T) {
+	repo := testsRepo(t)
+	testutil.Git(t, repo, "rm", "-q", "tests/test_a.py")
+	testutil.Git(t, repo, "commit", "-q", "-m", "plain")
+
+	r := verifyRepo(t, repo)
+	if len(r.FloorHolding) != 1 || r.FloorHolding[0] != "tests/test_a.py" {
+		t.Fatalf("FloorHolding = %v, want [tests/test_a.py]", r.FloorHolding)
+	}
+	violated := 0
+	for _, rr := range r.Ratchets {
+		if rr.Violated {
+			violated++
+		}
+	}
+	if violated != 2 { // test_file_count, total_assertions
+		t.Errorf("verify: %d ratchet violations, want 2:\n%s", violated, integrity.FormatResult(r))
+	}
+	out := integrity.FormatResult(r)
+	if strings.Contains(out, "--prune-missing -m") || !strings.Contains(out, "--allow-floor-drop") {
+		t.Errorf("verify presents a plain prune as the fix:\n%s", out)
+	}
+
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	err := runCommitWith(t, "prune", true)
+	if err == nil || !strings.Contains(err.Error(), "refusing to prune the entries of tests/test_a.py") {
+		t.Fatalf("--prune-missing: err = %v, want a refusal", err)
+	}
+	err = runCommitWith(t, "prune", false, "tests/test_a.py")
+	if err == nil || !strings.Contains(err.Error(), "refusing to prune") {
+		t.Fatalf("naming the deleted test: err = %v, want a refusal", err)
+	}
+	if now := testutil.Git(t, repo, "rev-parse", "HEAD"); now != head {
+		t.Fatal("a refused prune made a commit")
+	}
+
+	if err := runCommitFloorDrop(t, "test: retire test_a", true); err != nil {
+		t.Fatalf("--prune-missing --allow-floor-drop: %v", err)
+	}
+	msg := testutil.Git(t, repo, "log", "-1", "--format=%B")
+	for _, want := range []string{
+		"Integrity-pruned: tests/test_a.py",
+		"Ratchet-lowered: test_file_count 2 -> 1",
+		"Ratchet-lowered: total_assertions 3 -> 1",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message lacks %q:\n%s", want, msg)
+		}
+	}
+	if r := verifyRepo(t, repo); !r.Clean {
+		t.Errorf("not clean after the recorded drop: %s", integrity.FormatResult(r))
+	}
+}
+
+// Slack (an untracked new test on disk) hides the drop from the ratchet
+// check, but the prune is still refused: the entry stands for a test the
+// project lost.
+func TestCommitPruneOfDeletedTestRefusedDespiteSlack(t *testing.T) {
+	repo := testsRepo(t)
+	testutil.Git(t, repo, "rm", "-q", "tests/test_a.py")
+	testutil.WriteFile(t, repo, "tests/test_c.py", "def test_c():\n    assert 1\n    assert 2\n    assert 3\n")
+	testutil.Git(t, repo, "add", "tests/test_c.py")
+	testutil.Git(t, repo, "commit", "-q", "-m", "plain: swap a for c")
+	err := runCommitWith(t, "prune", true)
+	if err == nil || !strings.Contains(err.Error(), "refusing to prune") {
+		t.Fatalf("--prune-missing with slack: err = %v, want a refusal", err)
+	}
+}
+
+// A test moved by plain git (identical content under a new name) is
+// superseded: its entry leaves the floors and prunes without the flag.
+func TestCommitPruneOfMovedTestIsNeutral(t *testing.T) {
+	repo := testsRepo(t)
+	testutil.Git(t, repo, "mv", "tests/test_a.py", "tests/test_a2.py")
+	testutil.Git(t, repo, "commit", "-q", "-m", "plain move")
+	if err := runCommitWith(t, "prune and track", true, "tests/test_a2.py"); err != nil {
+		t.Fatalf("prune of a moved test: %v", err)
+	}
+	msg := testutil.Git(t, repo, "log", "-1", "--format=%B")
+	if !strings.Contains(msg, "Integrity-refreshed: tests/test_a2.py") || !strings.Contains(msg, "Integrity-pruned: tests/test_a.py") ||
+		strings.Contains(msg, "Ratchet-lowered") {
+		t.Errorf("message:\n%s", msg)
+	}
+	if r := verifyRepo(t, repo); !r.Clean {
+		t.Errorf("not clean: %s", integrity.FormatResult(r))
+	}
+}
+
+// A deletion committed through rebar commit is refused by the ratchet unless
+// --allow-floor-drop records it; a legacy stored minimum is lowered with it.
+func TestCommitAllowFloorDropLowersLegacyMinimum(t *testing.T) {
+	repo := testsRepo(t)
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	m.Ratchets = map[string]integrity.Ratchet{"test_file_count": {Min: 2}}
+	if err := m.Save(cfg.RebarDir); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo, "commit", "-q", "-am", "legacy floor")
+
+	testutil.Git(t, repo, "rm", "-q", "tests/test_b.py")
+	err := runCommitWith(t, "drop b", false)
+	if err == nil || !strings.Contains(err.Error(), "ratchet violation: test_file_count is 1, minimum is 2") {
+		t.Fatalf("err = %v, want a test_file_count violation", err)
+	}
+	if err := runCommitFloorDrop(t, "test: drop b", false); err != nil {
+		t.Fatalf("--allow-floor-drop: %v", err)
+	}
+	msg := testutil.Git(t, repo, "log", "-1", "--format=%B")
+	if !strings.Contains(msg, "Ratchet-lowered: test_file_count 2 -> 1") || strings.Contains(msg, "Integrity-pruned") {
+		t.Errorf("message:\n%s", msg)
+	}
+	m, _ = integrity.LoadManifest(cfg.RebarDir)
+	if m.Ratchets["test_file_count"].Min != 1 {
+		t.Errorf("legacy minimum = %d, want 1", m.Ratchets["test_file_count"].Min)
+	}
+	if r := verifyRepo(t, repo); !r.Clean {
+		t.Errorf("not clean: %s", integrity.FormatResult(r))
 	}
 }

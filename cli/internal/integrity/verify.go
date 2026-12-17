@@ -9,9 +9,16 @@ import (
 
 // VerifyResult holds the complete output of an integrity verification.
 type VerifyResult struct {
-	Files     []FileResult
-	Missing   []string // in manifest but not on disk
-	Stale     []string // the subset of Missing that is not in HEAD either (deleted by an earlier commit)
+	Files   []FileResult
+	Missing []string // in manifest but not on disk
+	Stale   []string // the subset of Missing that is not in HEAD either (deleted by an earlier commit)
+	// FloorHolding is the subset of Stale with no successor on disk (see
+	// Stale.FloorHolding): it still counts toward the ratchet floors, and
+	// pruning it lowers them.
+	FloorHolding []string
+	// NoHead is set outside a git repository or before the first commit:
+	// Missing entries cannot be told apart, and none is called stale.
+	NoHead    bool
 	Untracked []string // on disk but not in manifest
 	Ratchets  []RatchetResult
 	Clean     bool
@@ -58,7 +65,10 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
-	stale := StalePaths(repoRoot, manifest)
+	st := FindStale(repoRoot, manifest)
+	stale := st.Paths
+	result.FloorHolding = st.FloorHolding()
+	result.NoHead = !st.HeadKnown
 
 	// Check each file in manifest
 	for cat, files := range manifest.Checksums {
@@ -127,7 +137,7 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 	// Compute and check ratchets
 	computed, err := ComputeRatchets(repoRoot)
 	if err == nil {
-		result.Ratchets = CheckRatchets(manifest, computed, stale)
+		result.Ratchets = CheckRatchets(manifest, computed, st.Superseded)
 		for _, r := range result.Ratchets {
 			if r.Violated {
 				result.Clean = false
@@ -197,19 +207,52 @@ func FormatResult(r *VerifyResult) string {
 		for _, p := range r.Stale {
 			stale[p] = true
 		}
+		holding := map[string]bool{}
+		for _, p := range r.FloorHolding {
+			holding[p] = true
+		}
 		fmt.Fprintln(&b, "\nMissing (in manifest but not on disk):")
 		for _, p := range r.Missing {
 			note := "deleted, not committed"
-			if stale[p] {
+			switch {
+			case r.NoHead:
+				note = "no git HEAD to compare against"
+			case holding[p]:
+				note = "deleted by an earlier commit; still counts toward the ratchet floors"
+			case stale[p]:
 				note = "deleted by an earlier commit"
 			}
 			fmt.Fprintf(&b, "  ✗ %s (%s)\n", p, note)
 		}
-		if len(r.Stale) > 0 {
-			fmt.Fprintln(&b, "\n  Fix: drop the entries of files deleted by an earlier commit:")
-			fmt.Fprintln(&b, "    rebar commit --prune-missing -m \"chore(rebar): prune integrity entries of deleted files\"")
+		var harmless []string
+		for _, p := range r.Stale {
+			if !holding[p] {
+				harmless = append(harmless, p)
+			}
 		}
-		if len(r.Missing) > len(r.Stale) {
+		if len(harmless) > 0 {
+			fmt.Fprintln(&b, "\n  Fix: drop the entries of files renamed, moved or superseded by an")
+			fmt.Fprintln(&b, "  earlier commit (a successor is on disk, so no floor changes):")
+			if len(r.FloorHolding) == 0 {
+				fmt.Fprintln(&b, "    rebar commit --prune-missing -m \"chore(rebar): prune integrity entries of deleted files\"")
+			} else {
+				fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): prune integrity entries of deleted files\" %s\n", pathArgs(harmless))
+			}
+		}
+		if len(r.FloorHolding) > 0 {
+			fmt.Fprintln(&b, "\n  These contracts or tests were deleted outside rebar commit, so the")
+			fmt.Fprintln(&b, "  ratchets never judged the deletion; their entries keep the floors")
+			fmt.Fprintln(&b, "  where they were. Pruning them lowers contract_count, test_file_count")
+			fmt.Fprintln(&b, "  or total_assertions.")
+			fmt.Fprintln(&b, "  Fix: restore the files (git log --diff-filter=D -- <path> finds the")
+			fmt.Fprintln(&b, "  commit; git checkout <commit>^ -- <path>). If the deletion is")
+			fmt.Fprintln(&b, "  intended, record it; the commit gets a Ratchet-lowered: line per floor:")
+			fmt.Fprintln(&b, "    rebar commit --prune-missing --allow-floor-drop -m \"chore(rebar): record deleted contracts/tests\"")
+		}
+		if r.NoHead {
+			fmt.Fprintln(&b, "\n  Fix: restore the files. Without a git HEAD, rebar cannot tell whether")
+			fmt.Fprintln(&b, "  their deletion was committed, so it suggests no prune.")
+		} else if len(r.Missing) > len(r.Stale) {
 			fmt.Fprintln(&b, "\n  Fix: commit the deletion with rebar commit (git rm <path> first), or git restore <path>.")
 		}
 	}

@@ -21,6 +21,9 @@
 #       not match any files"); --prune-missing prunes every stale entry
 #   T5  after the repair, verify --strict is clean
 #   T6  __pycache__/test_*.pyc is not an untracked test file
+#   T7  a test deleted by a plain git commit keeps its floors: verify reports
+#       the ratchet violation and doesn't offer a plain prune, --prune-missing
+#       is refused, and --allow-floor-drop records Ratchet-lowered: lines
 #
 # Each check reports and the test goes on, so a run against an older binary
 # lists every failure it reproduces:
@@ -114,6 +117,8 @@ check "T4: naming a deleted file prunes its entry (was: pathspec did not match)"
 out="$(rb commit --prune-missing -m "chore(rebar): prune integrity entries of deleted files")"
 check "T4: --prune-missing prunes every stale entry" \
   contains "$(cd "$R" && g log -1 --format=%B)" -F 'Integrity-pruned: architecture/CONTRACT-OLD.1.0.md'
+check "T4: pruning the entry of a renamed contract lowers no floor" \
+  eval '! contains "$(cd "$R" && g log -1 --format=%B)" -F "Ratchet-lowered"'
 
 # --- T5: clean after the repair -----------------------------------------------
 out="$(rb verify --strict)"
@@ -127,5 +132,34 @@ check "T6: verify doesn't list __pycache__/test_*.pyc as untracked" \
   eval '! contains "$out" -F ".pyc"'
 check "T6: test_file_count counts only test_example.py" \
   contains "$out" -E 'test_file_count: 1 '
+
+# --- T7: a plain-git test deletion keeps its floors ---------------------------
+R7="$TMP/deleted-test"
+cp -R "$R" "$R7"
+rm -rf "$R7/tests/__pycache__"
+rb7() { ( cd "$R7" && "$REBAR" "$@" ) 2>&1; }
+printf 'def test_y():\n    assert 1\n    assert 2\n' > "$R7/tests/test_other.py"
+out="$(rb7 commit -m "test: add test_other" tests/test_other.py)" || fail "T7: adding test_other.py: $out"
+( cd "$R7" && g rm -q tests/test_example.py && g commit -q -m "plain git: drop a test" ) || fail "T7: plain git deletion"
+out="$(rb7 verify)"
+check "T7: verify reports the test_file_count ratchet violation" \
+  contains "$out" -E 'test_file_count: 1 \(min 2\)  VIOLATION'
+check "T7: verify says the entry still counts toward the floors" \
+  contains "$out" -F 'tests/test_example.py (deleted by an earlier commit; still counts toward the ratchet floors)'
+check "T7: verify doesn't offer a plain --prune-missing" \
+  eval '! contains "$out" -F -- "--prune-missing -m"'
+before="$(cd "$R7" && g rev-parse HEAD)"
+out="$(rb7 commit --prune-missing -m "chore(rebar): prune")"
+check "T7: --prune-missing is refused" contains "$out" -F 'refusing to prune the entries of tests/test_example.py'
+check "T7: the refused prune made no commit" eval '[ "$(cd "$R7" && g rev-parse HEAD)" = "$before" ]'
+out="$(rb7 commit --prune-missing --allow-floor-drop -m "test: retire test_example")" \
+  || fail "T7: --allow-floor-drop: $out"
+msg="$(cd "$R7" && g log -1 --format=%B)"
+check "T7: --allow-floor-drop records Ratchet-lowered: test_file_count 2 -> 1" \
+  contains "$msg" -F 'Ratchet-lowered: test_file_count 2 -> 1'
+check "T7: --allow-floor-drop records Ratchet-lowered: total_assertions" \
+  contains "$msg" -F 'Ratchet-lowered: total_assertions 3 -> 2'
+check "T7: verify --strict is clean after the recorded drop" \
+  contains "$(rb7 verify --strict)" -F 'Integrity verified'
 
 [ "$failures" -eq 0 ] || fail "$failures check(s) failed"
