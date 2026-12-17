@@ -36,6 +36,10 @@ type FileResult struct {
 	OldAssert *int
 	NewAssert *int
 	Detail    string
+	// MatchesHead is set for a modified file whose working copy has the
+	// content committed in HEAD (see MatchesHead): the change is committed,
+	// only its entry is out of date, and re-signing it records HEAD.
+	MatchesHead bool
 }
 
 // Verify compares the manifest against the filesystem.
@@ -116,6 +120,7 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 					fr.Detail = "MODIFIED (hash mismatch)"
 				}
 				result.Clean = false
+				fr.MatchesHead = MatchesHead(repoRoot, path)
 			}
 
 			result.Files = append(result.Files, fr)
@@ -189,16 +194,43 @@ func FormatResult(r *VerifyResult) string {
 		}
 	}
 
-	var modified []string
+	// Modified files: re-signing is offered only where it records what is
+	// committed and passes the ratchets.
+	var refresh, uncommitted, dropped []string
 	for _, f := range r.Files {
-		if !f.HashMatch {
-			modified = append(modified, f.Path)
+		switch {
+		case f.HashMatch:
+		case f.NewAssert != nil && f.OldAssert != nil && *f.NewAssert < *f.OldAssert:
+			dropped = append(dropped, f.Path)
+		case f.MatchesHead:
+			refresh = append(refresh, f.Path)
+		default:
+			uncommitted = append(uncommitted, f.Path)
 		}
 	}
-	if len(modified) > 0 {
-		fmt.Fprintln(&b, "\n  Fix: review the changes (git log -p -- <path>). If the content is")
+	if len(refresh) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: the files above match HEAD; only their entries are out of date.")
+		fmt.Fprintln(&b, "  Review how they changed (git log -p -- <path>). If the content is")
 		fmt.Fprintln(&b, "  intended (e.g. it arrived by a merge or rebase), re-sign it:")
-		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): refresh integrity entries\" %s\n", pathArgs(modified))
+		fmt.Fprintf(&b, "    rebar commit -m \"chore(rebar): refresh integrity entries\" %s\n", pathArgs(refresh))
+	}
+	if len(uncommitted) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: these files have changes that are not committed:")
+		for _, p := range uncommitted {
+			fmt.Fprintf(&b, "    %s\n", p)
+		}
+		fmt.Fprintln(&b, "  Review them (git diff HEAD -- <path>) and commit them as a normal")
+		fmt.Fprintln(&b, "  change with rebar commit, or discard them (git restore <path>).")
+	}
+	if len(dropped) > 0 {
+		fmt.Fprintln(&b, "\n  Fix: these test files have fewer assertions than their entries record:")
+		for _, p := range dropped {
+			fmt.Fprintf(&b, "    %s\n", p)
+		}
+		fmt.Fprintln(&b, "  Re-signing them fails the total_assertions ratchet. Restore the")
+		fmt.Fprintln(&b, "  assertions; or, if the drop is intended, commit it with")
+		fmt.Fprintln(&b, "  `rebar commit --allow-floor-drop -m <message> <paths>`, which records")
+		fmt.Fprintln(&b, "  a Ratchet-lowered: line for each floor it lowers.")
 	}
 
 	// Missing files

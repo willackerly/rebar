@@ -31,12 +31,15 @@ var commitCmd = &cobra.Command{
 
 Refreshing the manifest after a merge or rebase:
   A protected file named on the command line is re-signed even when git has
-  nothing to stage for it (its content is already committed, e.g. it arrived
-  by a merge, rebase or squash merge that rebar commit did not make). A named
-  file that is gone from disk and from git loses its manifest entry.
-  --prune-missing drops every entry whose file is neither on disk nor in HEAD.
-  Such a commit may change only .rebar/integrity.json; its message lists each
-  re-signed and pruned path (Integrity-refreshed: / Integrity-pruned:).
+  nothing to stage for it, provided the file on disk is exactly what HEAD
+  records (its content is already committed, e.g. it arrived by a merge,
+  rebase or squash merge that rebar commit did not make). A named file that
+  is gone from disk and from git loses its manifest entry. --prune-missing
+  drops every entry whose file is neither on disk nor in HEAD. Such a commit
+  may change only .rebar/integrity.json; its message lists each entry it
+  added, re-signed or pruned (Integrity-added: / Integrity-refreshed: /
+  Integrity-pruned:). Entries of files the commit itself changes or deletes
+  get no such line: the commit's diff shows them.
 
 Lowering a ratchet floor:
   An entry of a contract or test deleted outside rebar commit, with no
@@ -156,8 +159,10 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	// The named protected files git had nothing to stage for are re-signed
-	// below.
-	var toSign []string
+	// below. That is safe only if the file on disk is what HEAD records:
+	// git add stages nothing for an edit hidden by assume-unchanged or
+	// skip-worktree either, and re-signing would bless it.
+	var toSign, differs []string
 	for _, file := range uniqueSorted(named) {
 		if stagedSet[file] || stale[file] {
 			continue
@@ -165,8 +170,18 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		if _, isProtected := protectedSet[file]; !isProtected {
 			continue
 		}
+		if !integrity.MatchesHead(cfg.RepoRoot, file) {
+			differs = append(differs, file)
+			continue
+		}
 		toSign = append(toSign, file)
 	}
+	if len(differs) > 0 {
+		return fmt.Errorf("refusing to sign %s: the file on disk differs from HEAD, but git staged nothing for it (is it marked assume-unchanged or skip-worktree? see git ls-files -v).\n"+
+			"Clear the flag (git update-index --no-assume-unchanged / --no-skip-worktree <path>) and commit the change as a normal change, or restore the committed content (git checkout HEAD -- <path>)",
+			strings.Join(differs, ", "))
+	}
+
 	// 4. Check ratchets against the floors recorded before this commit,
 	// leaving out the superseded stale entries: they count files the
 	// project still has under another name, and inflated contract_count
@@ -184,10 +199,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	// 5. Update hashes for staged protected files, and re-sign the named
-	// protected files git had nothing to stage for. The latter are
-	// unchanged against HEAD (git add above found nothing to stage), so
-	// their content is what is already committed: re-signing them records
-	// the committed state.
+	// protected files git had nothing to stage for. The latter match HEAD
+	// (checked above), so re-signing them records the committed state; it
+	// cannot bless an uncommitted edit.
 	sign := func(file, cat string) (integrity.FileEntry, error) {
 		fullPath := filepath.Join(cfg.RepoRoot, file)
 		hash, err := integrity.HashFile(fullPath)
@@ -236,7 +250,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		updated++
 	}
 
-	var refreshed, current []string
+	var added, refreshed, current []string
 	for _, file := range toSign {
 		cat := protectedSet[file]
 		entry, err := sign(file, cat)
@@ -244,14 +258,20 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warning: could not hash %s: %v\n", file, err)
 			continue
 		}
-		if old, ok := manifest.Checksums[cat][file]; ok && old.SHA256 == entry.SHA256 {
+		old, ok := manifest.Checksums[cat][file]
+		if ok && old.SHA256 == entry.SHA256 && old.Role == entry.Role &&
+			(salt == nil || old.RoleHMAC == entry.RoleHMAC) {
 			// Already current: leave the entry (and its modified_at) alone,
 			// so a refresh never rewrites lines other branches also touch.
 			current = append(current, file)
 			continue
 		}
 		put(cat, file, entry)
-		refreshed = append(refreshed, file)
+		if ok {
+			refreshed = append(refreshed, file)
+		} else {
+			added = append(added, file)
+		}
 	}
 
 	for _, path := range prune {
@@ -260,7 +280,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if len(staged) == 0 && len(refreshed) == 0 && len(prune) == 0 {
+	if len(staged) == 0 && len(added) == 0 && len(refreshed) == 0 && len(prune) == 0 {
 		if len(current) > 0 {
 			fmt.Printf("Integrity: entries already current for %s — nothing to commit\n", strings.Join(current, ", "))
 			return nil
@@ -300,7 +320,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 7. Commit. Re-signed and pruned entries are named in the message, so
 	// a manifest-only commit says what it changed and why in `git log`.
-	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, refreshed, prune, lowered))
+	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered))
 	gitCommit.Stdout = os.Stdout
 	gitCommit.Stderr = os.Stderr
 	if err := gitCommit.Run(); err != nil {
@@ -310,8 +330,8 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	if updated > 0 {
 		fmt.Printf("Integrity: %d protected file(s) updated in manifest\n", updated)
 	}
-	if len(refreshed) > 0 {
-		fmt.Printf("Integrity: %d protected file(s) signed without a content change\n", len(refreshed))
+	if n := len(added) + len(refreshed); n > 0 {
+		fmt.Printf("Integrity: %d committed protected file(s) signed without a content change\n", n)
 	}
 	if len(prune) > 0 {
 		fmt.Printf("Integrity: %d entr(ies) of files deleted by an earlier commit pruned\n", len(prune))
@@ -330,22 +350,25 @@ func runCommit(cmd *cobra.Command, args []string) error {
 }
 
 // integrityMessage appends trailer lines to the commit message: one per
-// re-signed and pruned path (Integrity-refreshed: / Integrity-pruned:), so a
-// commit that changes only the manifest records which entries it rewrote,
+// entry the commit added, re-signed or pruned without the file changing in
+// the commit (Integrity-added: / Integrity-refreshed: / Integrity-pruned:),
 // and one per ratchet floor it lowered (Ratchet-lowered: <metric> <old> ->
-// <new>).
-func integrityMessage(msg string, refreshed, pruned, lowered []string) string {
-	if len(refreshed)+len(pruned)+len(lowered) == 0 {
+// <new>). Entries of files the commit stages, deletions included, get no
+// line: the commit's diff shows them.
+func integrityMessage(msg string, added, refreshed, pruned, lowered []string) string {
+	if len(added)+len(refreshed)+len(pruned)+len(lowered) == 0 {
 		return msg
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(msg, "\n"))
 	b.WriteString("\n\n")
-	for _, p := range refreshed {
-		b.WriteString("Integrity-refreshed: " + p + "\n")
-	}
-	for _, p := range pruned {
-		b.WriteString("Integrity-pruned: " + p + "\n")
+	for _, group := range []struct {
+		key   string
+		paths []string
+	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-pruned", pruned}} {
+		for _, p := range group.paths {
+			b.WriteString(group.key + ": " + p + "\n")
+		}
 	}
 	for _, l := range lowered {
 		b.WriteString("Ratchet-lowered: " + l + "\n")

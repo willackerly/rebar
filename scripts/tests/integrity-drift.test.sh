@@ -24,6 +24,7 @@
 #   T7  a test deleted by a plain git commit keeps its floors: verify reports
 #       the ratchet violation and doesn't offer a plain prune, --prune-missing
 #       is refused, and --allow-floor-drop records Ratchet-lowered: lines
+#   T8  an edit hidden by assume-unchanged is not re-signed
 #
 # Each check reports and the test goes on, so a run against an older binary
 # lists every failure it reproduces:
@@ -105,6 +106,8 @@ check "T3: rebar commit re-signs named unchanged files (was: nothing staged)" \
 msg="$(cd "$R" && g log -1 --format=%B)"
 check "T3: the commit message lists Integrity-refreshed: paths" \
   contains "$msg" -F 'Integrity-refreshed: architecture/CONTRACT-A.1.0.md'
+check "T3: a committed file with no entry is listed as Integrity-added:" \
+  contains "$msg" -F 'Integrity-added: architecture/CONTRACT-OLD.1.1.md'
 check "T3: the refresh changed only the manifest" \
   eval '[ "$(cd "$R" && g show --name-only --format= HEAD)" = ".rebar/integrity.json" ]'
 
@@ -161,5 +164,16 @@ check "T7: --allow-floor-drop records Ratchet-lowered: total_assertions" \
   contains "$msg" -F 'Ratchet-lowered: total_assertions 3 -> 2'
 check "T7: verify --strict is clean after the recorded drop" \
   contains "$(rb7 verify --strict)" -F 'Integrity verified'
+
+# --- T8: assume-unchanged edits are not re-signed -----------------------------
+R8="$TMP/assume-unchanged"
+cp -R "$R7" "$R8"
+( cd "$R8" && g update-index --assume-unchanged architecture/CONTRACT-B.1.0.md )
+echo "tampered" >> "$R8/architecture/CONTRACT-B.1.0.md"
+before="$(cd "$R8" && g rev-parse HEAD)"
+out="$( cd "$R8" && "$REBAR" commit -m "refresh" architecture/CONTRACT-B.1.0.md 2>&1 )"
+check "T8: a refresh of an assume-unchanged edit is refused" \
+  contains "$out" -F 'refusing to sign architecture/CONTRACT-B.1.0.md'
+check "T8: no commit was made" eval '[ "$(cd "$R8" && g rev-parse HEAD)" = "$before" ]'
 
 [ "$failures" -eq 0 ] || fail "$failures check(s) failed"

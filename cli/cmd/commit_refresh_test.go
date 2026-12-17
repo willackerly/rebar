@@ -133,7 +133,7 @@ func TestCommitRefreshesUnchangedFilesAndPrunesNamedDeletions(t *testing.T) {
 	for _, want := range []string{
 		"chore(rebar): refresh integrity entries\n\n",
 		"Integrity-refreshed: architecture/CONTRACT-A.1.0.md",
-		"Integrity-refreshed: architecture/CONTRACT-OLD.1.1.md",
+		"Integrity-added: architecture/CONTRACT-OLD.1.1.md",
 		"Integrity-pruned: architecture/CONTRACT-OLD.1.0.md",
 	} {
 		if !strings.Contains(msg, want) {
@@ -385,7 +385,7 @@ func TestCommitPruneOfMovedTestIsNeutral(t *testing.T) {
 		t.Fatalf("prune of a moved test: %v", err)
 	}
 	msg := testutil.Git(t, repo, "log", "-1", "--format=%B")
-	if !strings.Contains(msg, "Integrity-refreshed: tests/test_a2.py") || !strings.Contains(msg, "Integrity-pruned: tests/test_a.py") ||
+	if !strings.Contains(msg, "Integrity-added: tests/test_a2.py") || !strings.Contains(msg, "Integrity-pruned: tests/test_a.py") ||
 		strings.Contains(msg, "Ratchet-lowered") {
 		t.Errorf("message:\n%s", msg)
 	}
@@ -423,5 +423,76 @@ func TestCommitAllowFloorDropLowersLegacyMinimum(t *testing.T) {
 	}
 	if r := verifyRepo(t, repo); !r.Clean {
 		t.Errorf("not clean: %s", integrity.FormatResult(r))
+	}
+}
+
+// An edit hidden from git by assume-unchanged (git add stages nothing) must
+// not be re-signed: the file on disk is not what HEAD records.
+func TestCommitRefreshRefusesAssumeUnchangedEdit(t *testing.T) {
+	for _, bit := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(bit, func(t *testing.T) {
+			repo := testsRepo(t)
+			path := "architecture/CONTRACT-A.1.0.md"
+			before := entryJSON(t, path)
+			head := testutil.Git(t, repo, "rev-parse", "HEAD")
+			testutil.Git(t, repo, "update-index", bit, path)
+			testutil.WriteFile(t, repo, path, "# A, tampered\n")
+			err := runCommitWith(t, "refresh", false, path)
+			if err == nil {
+				t.Fatal("a hidden edit was signed")
+			}
+			t.Logf("%s: %v", bit, err)
+			if bit == "--assume-unchanged" && !strings.Contains(err.Error(), "refusing to sign "+path) {
+				t.Errorf("err = %v, want a refusal naming %s", err, path)
+			}
+			if now := testutil.Git(t, repo, "rev-parse", "HEAD"); now != head {
+				t.Error("a commit was made")
+			}
+			if after := entryJSON(t, path); after != before {
+				t.Error("the entry was rewritten")
+			}
+		})
+	}
+}
+
+// "Already current" also compares the role and, with a salt, the role HMAC:
+// an entry written without a salt is repaired by naming its file.
+func TestCommitRefreshRepairsRoleHMAC(t *testing.T) {
+	repo := testsRepo(t) // no salt yet: entries have no role_hmac
+	salt, err := integrity.GenerateSalt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := integrity.SaveSalt(cfg.RebarDir, salt); err != nil {
+		t.Fatal(err)
+	}
+	path := "architecture/CONTRACT-A.1.0.md"
+	m, _ := integrity.LoadManifest(cfg.RebarDir)
+	r, _ := integrity.Verify(repo, m, salt)
+	for _, f := range r.Files {
+		if f.Path == path && f.HMACMatch {
+			t.Fatal("fixture: role_hmac already valid")
+		}
+	}
+	if err := runCommitWith(t, "repair hmac", false, path); err != nil {
+		t.Fatalf("rebar commit: %v", err)
+	}
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.Contains(msg, "Integrity-refreshed: "+path) {
+		t.Errorf("message:\n%s", msg)
+	}
+	m, _ = integrity.LoadManifest(cfg.RebarDir)
+	r, _ = integrity.Verify(repo, m, salt)
+	for _, f := range r.Files {
+		if f.Path == path && !f.HMACMatch {
+			t.Error("role_hmac not repaired")
+		}
+	}
+	// Now current: naming it again commits nothing.
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	if err := runCommitWith(t, "again", false, path); err != nil {
+		t.Fatal(err)
+	}
+	if now := testutil.Git(t, repo, "rev-parse", "HEAD"); now != head {
+		t.Error("a current entry was rewritten")
 	}
 }

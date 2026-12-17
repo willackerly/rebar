@@ -158,3 +158,21 @@ func headPaths(repoRoot string) (set map[string]bool, ok bool) {
 	}
 	return set, true
 }
+
+// MatchesHead reports whether the working file at the repo-relative path p
+// has the content HEAD records for it: what `git add` would store equals
+// HEAD's blob. False when p is not in HEAD or git fails. Unlike `git diff`
+// or `git add`, it does not trust the index, so an edit hidden by
+// `git update-index --assume-unchanged` (or skip-worktree) still counts as a
+// difference.
+func MatchesHead(repoRoot, p string) bool {
+	headBlob, code := gitx.Run(repoRoot, nil, "rev-parse", "--verify", "--quiet", "HEAD:"+p)
+	if code != 0 {
+		return false
+	}
+	work, code := gitx.Run(repoRoot, nil, "hash-object", "--path="+p, "--", p)
+	if code != 0 {
+		return false
+	}
+	return strings.TrimSpace(work) == strings.TrimSpace(headBlob)
+}

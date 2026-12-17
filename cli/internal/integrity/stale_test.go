@@ -200,6 +200,42 @@ func TestVerifyNamesTheFix(t *testing.T) {
 	}
 }
 
+// The MODIFIED hint offers re-signing only for files that match HEAD and
+// keep their assertions; an uncommitted edit is to be reviewed and committed.
+func TestVerifyModifiedHints(t *testing.T) {
+	testutil.IsolateGitConfig(t)
+	repo := testutil.InitRepo(t)
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-A.1.0.md", "# A\n")
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-B.1.0.md", "# B\n")
+	testutil.WriteFile(t, repo, "tests/test_t.py", "assert 1\nassert 2\n")
+	testutil.Git(t, repo, "add", "-A")
+	testutil.Git(t, repo, "commit", "-q", "-m", "base")
+	m := NewManifest("repo")
+	m.Checksums[CategoryContracts]["architecture/CONTRACT-A.1.0.md"] = FileEntry{SHA256: "old"}
+	m.Checksums[CategoryContracts]["architecture/CONTRACT-B.1.0.md"] = FileEntry{SHA256: "old"}
+	m.Checksums[CategoryTests]["tests/test_t.py"] = FileEntry{SHA256: "old", AssertCount: intPtr(5)}
+	testutil.WriteFile(t, repo, "architecture/CONTRACT-B.1.0.md", "# B, not committed\n")
+
+	r, err := Verify(repo, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := FormatResult(r)
+	refresh := `rebar commit -m "chore(rebar): refresh integrity entries" architecture/CONTRACT-A.1.0.md` + "\n"
+	if !strings.Contains(out, refresh) {
+		t.Errorf("no refresh line for the committed change to A:\n%s", out)
+	}
+	if !strings.Contains(out, "have changes that are not committed:\n    architecture/CONTRACT-B.1.0.md") {
+		t.Errorf("B's uncommitted edit is not reported as such:\n%s", out)
+	}
+	if !strings.Contains(out, "fewer assertions than their entries record:\n    tests/test_t.py") {
+		t.Errorf("the assertion drop is not reported:\n%s", out)
+	}
+	if strings.Count(out, "rebar commit -m \"chore(rebar): refresh") != 1 {
+		t.Errorf("refresh offered for more than A:\n%s", out)
+	}
+}
+
 func TestPathArgsQuotesAndCaps(t *testing.T) {
 	if got := pathArgs([]string{"a b.md", "c.md", "it's.md"}); got != `'a b.md' c.md 'it'\''s.md'` {
 		t.Errorf("pathArgs = %s", got)
