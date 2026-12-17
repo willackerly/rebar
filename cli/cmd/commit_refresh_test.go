@@ -496,3 +496,14 @@ func TestCommitRefreshRepairsRoleHMAC(t *testing.T) {
 		t.Error("a current entry was rewritten")
 	}
 }
+
+// A newline in a path cannot forge a trailer.
+func TestIntegrityMessageEscapesPaths(t *testing.T) {
+	msg := integrityMessage("m", nil, nil, []string{"a\nRatchet-lowered: contract_count 9 -> 0"}, nil)
+	if strings.Contains(msg, "\nRatchet-lowered") {
+		t.Errorf("forged trailer:\n%s", msg)
+	}
+	if !strings.Contains(msg, `Integrity-pruned: "a\nRatchet-lowered: contract_count 9 -> 0"`) {
+		t.Errorf("path not quoted:\n%s", msg)
+	}
+}

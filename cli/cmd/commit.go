@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -334,7 +335,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Integrity: %d committed protected file(s) signed without a content change\n", n)
 	}
 	if len(prune) > 0 {
-		fmt.Printf("Integrity: %d entr(ies) of files deleted by an earlier commit pruned\n", len(prune))
+		fmt.Printf("Integrity: pruned %d manifest %s of files deleted by an earlier commit\n", len(prune), plural(len(prune), "entry", "entries"))
 	}
 	for _, l := range lowered {
 		fmt.Printf("Integrity: ratchet floor lowered: %s\n", l)
@@ -354,7 +355,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 // the commit (Integrity-added: / Integrity-refreshed: / Integrity-pruned:),
 // and one per ratchet floor it lowered (Ratchet-lowered: <metric> <old> ->
 // <new>). Entries of files the commit stages, deletions included, get no
-// line: the commit's diff shows them.
+// line: the commit's diff shows them. A path with a control character is
+// written as a quoted Go string, so a newline in a file name cannot forge a
+// trailer.
 func integrityMessage(msg string, added, refreshed, pruned, lowered []string) string {
 	if len(added)+len(refreshed)+len(pruned)+len(lowered) == 0 {
 		return msg
@@ -367,13 +370,22 @@ func integrityMessage(msg string, added, refreshed, pruned, lowered []string) st
 		paths []string
 	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-pruned", pruned}} {
 		for _, p := range group.paths {
-			b.WriteString(group.key + ": " + p + "\n")
+			b.WriteString(group.key + ": " + trailerPath(p) + "\n")
 		}
 	}
 	for _, l := range lowered {
 		b.WriteString("Ratchet-lowered: " + l + "\n")
 	}
 	return b.String()
+}
+
+// trailerPath renders a path for a trailer line: as is, or quoted when it
+// holds a control character (a newline would start a new trailer).
+func trailerPath(p string) string {
+	if strings.IndexFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return strconv.Quote(p)
+	}
+	return p
 }
 
 // loweredFloors lists, sorted by metric, each floor lower after the commit
@@ -387,6 +399,13 @@ func loweredFloors(before, after map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // repoRelative turns a command-line path into the repo-relative, slash-
@@ -505,15 +524,12 @@ func mustGitOutput(repoRoot string, args ...string) []byte {
 // pruneStagedDeletions removes manifest entries for files whose deletion is
 // staged, and returns how many it removed.
 func pruneStagedDeletions(manifest *integrity.Manifest, repoRoot string) int {
-	out, err := exec.Command("git", "-C", repoRoot, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D").Output()
+	out, err := exec.Command("git", "-C", repoRoot, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D").Output()
 	if err != nil {
 		return 0
 	}
 	pruned := 0
-	for _, path := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if path == "" {
-			continue
-		}
+	for _, path := range splitNul(string(out)) {
 		for _, files := range manifest.Checksums {
 			if _, ok := files[path]; ok {
 				delete(files, path)

@@ -346,18 +346,22 @@ func FormatResult(r *VerifyResult) string {
 	return b.String()
 }
 
-// pathArgs renders paths as command-line arguments for a fix hint: all of
-// them when few enough to paste, else a placeholder.
+// pathArgs renders paths as command-line arguments for a fix hint, each
+// single-quoted for a POSIX shell: all of them when few enough to paste, else
+// a placeholder. A path with a control character (a newline, say) cannot be
+// pasted reliably, so it gets the placeholder too.
 func pathArgs(paths []string) string {
 	if len(paths) > 20 {
 		return "<paths listed above>"
 	}
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
-		if strings.ContainsAny(p, " \t'\"$`\\*?[]()&;|<>") {
-			p = "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+		if strings.IndexFunc(p, isControl) >= 0 {
+			return "<paths listed above>"
 		}
-		quoted[i] = p
+		quoted[i] = "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
 	}
 	return strings.Join(quoted, " ")
 }
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

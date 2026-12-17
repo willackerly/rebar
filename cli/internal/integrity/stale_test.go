@@ -185,10 +185,10 @@ func TestVerifyNamesTheFix(t *testing.T) {
 		"architecture/CONTRACT-WIP.1.0.md (deleted, not committed)",
 		// GONE holds a floor, so the harmless prune names RENAMED alone
 		// instead of --prune-missing.
-		`rebar commit -m "chore(rebar): prune integrity entries of deleted files" architecture/CONTRACT-RENAMED.1.0.md`,
+		`rebar commit -m "chore(rebar): prune integrity entries of deleted files" 'architecture/CONTRACT-RENAMED.1.0.md'`,
 		"rebar commit --prune-missing --allow-floor-drop",
-		`rebar commit -m "chore(rebar): refresh integrity entries" architecture/CONTRACT-LIVE.1.0.md`,
-		`rebar commit -m "chore(rebar): track protected files" architecture/CONTRACT-RENAMED.1.1.md`,
+		`rebar commit -m "chore(rebar): refresh integrity entries" 'architecture/CONTRACT-LIVE.1.0.md'`,
+		`rebar commit -m "chore(rebar): track protected files" 'architecture/CONTRACT-RENAMED.1.1.md'`,
 		"git restore <path>",
 	} {
 		if !strings.Contains(out, want) {
@@ -221,7 +221,7 @@ func TestVerifyModifiedHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := FormatResult(r)
-	refresh := `rebar commit -m "chore(rebar): refresh integrity entries" architecture/CONTRACT-A.1.0.md` + "\n"
+	refresh := `rebar commit -m "chore(rebar): refresh integrity entries" 'architecture/CONTRACT-A.1.0.md'` + "\n"
 	if !strings.Contains(out, refresh) {
 		t.Errorf("no refresh line for the committed change to A:\n%s", out)
 	}
@@ -237,8 +237,11 @@ func TestVerifyModifiedHints(t *testing.T) {
 }
 
 func TestPathArgsQuotesAndCaps(t *testing.T) {
-	if got := pathArgs([]string{"a b.md", "c.md", "it's.md"}); got != `'a b.md' c.md 'it'\''s.md'` {
+	if got := pathArgs([]string{"a b.md", "c.md", "it's.md"}); got != `'a b.md' 'c.md' 'it'\''s.md'` {
 		t.Errorf("pathArgs = %s", got)
+	}
+	if got := pathArgs([]string{"ok.md", "evil\n.md"}); got != "<paths listed above>" {
+		t.Errorf("pathArgs(path with a newline) = %s", got)
 	}
 	many := make([]string, 21)
 	for i := range many {
