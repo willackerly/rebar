@@ -375,6 +375,25 @@ individually with `rebar run <check>`.
 
 Then switch for good if you used `--no-switch` (step 1).
 
+## Upgrading from v4.0.0 or v4.0.1
+
+Install v4.0.2 with the installer from its tag, as in step 1. Nothing else is
+required. If `rebar verify` reports `MODIFIED` files you did not change or
+`Missing` entries of deleted files (common in repos that rebase and
+squash-merge), clean the manifest once with the commands it prints; see
+[TROUBLESHOOTING.md § Integrity Manifest](TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
+What changes:
+
+- `rebar commit -m "…" <paths>` re-signs named protected files that git has
+  nothing to stage for, and prunes the entry of a named file that is neither
+  on disk nor in HEAD; `--prune-missing` prunes all such entries. The commit
+  message gains `Integrity-refreshed:` / `Integrity-pruned:` lines.
+- Ratchet floors leave out those stale entries, so `contract_count` and
+  `test_file_count` floors can be lower than v4.0.1 reported. Floors stored
+  by pre-3.1 manifests (`ratchets` block) are unchanged.
+- `rebar verify` prints a fix command under each kind of finding, sorts its
+  lists, and no longer counts `__pycache__/test_*.pyc` as test files.
+
 ## Upgrading from v3.1.0 or v3.1.2
 
 Install the new version with the installer from its own tag, as in step 1;

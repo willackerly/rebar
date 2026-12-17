@@ -191,10 +191,16 @@ Nothing stores a raised minimum, so no commit rewrites a shared aggregate line.
 Manifests written by older versions may carry a `ratchets` block. Its `min`
 values stay as a frozen lower bound, and `current` is no longer written.
 
+Entries whose file is neither on disk nor in HEAD are **stale**: a merge,
+rebase or squash merge deleted the file without `rebar commit` seeing the
+deletion. They are left out of the floors (v4.0.2): counting them raised the
+`contract_count` floor above the number of contracts the repo has, and the
+next commit after a contract rename failed. A deletion still in progress (the
+file is in HEAD) counts, so the commit that deletes a tracked contract or test
+is judged as before.
+
 If a commit would decrease a ratcheted value below the floor recorded before
-the commit, `rebar commit` blocks it.
-Ratchets can be explicitly lowered with `rebar ratchet reset <metric> <value>`
-which requires justification (logged in the manifest history).
+the commit, `rebar commit` blocks it. There is no command to lower a floor.
 
 ### Verification
 
@@ -307,6 +313,18 @@ rebar push                  # Replaces `git push`
 
 There is no `--no-verify` flag. The only bypass is `git commit` directly,
 which is detectable via `rebar verify` (hashes won't have valid role HMACs).
+
+**Refreshing entries.** Named files git has nothing to stage for are
+re-signed: their content is already committed (it arrived by a merge, rebase
+or plain `git commit`), so the entry records the committed state. An entry
+that already matches is left alone. A named file that is neither on disk nor
+in HEAD loses its entry, and `--prune-missing` drops every such stale entry.
+The commit message lists each path (`Integrity-refreshed: <path>`,
+`Integrity-pruned: <path>`), so a commit that changes only the manifest says
+which entries it rewrote. This adds no power over `rebar commit` itself:
+anyone who can commit a protected file can also re-sign it by committing it
+again through `rebar commit`. What it removes is the need to touch the file to
+do so.
 
 ### `rebar push`
 
