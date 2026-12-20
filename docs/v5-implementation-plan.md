@@ -1,6 +1,6 @@
 # REBAR v5.0 Implementation Plan
 
-- **Status:** Draft — proposed for maintainer triage (propose-then-ship per Working Agreement 02)
+- **Status:** `v4.1.0` **APPROVED (GO on `lc/v4.1`)** — `Q1`/`Q2`/`Q5`/`Q6` ratified 2026-12-20; `v5.0` Clusters 3/5/6 **HELD** pending `v4.1.0` completion & `Q3`/`Q4` review
 - **Date:** 2026-12-20
 - **Baseline:** `v4.0.2` (single self-contained Go binary, Tier 3 ENFORCED)
 - **Empirical Source:** [`feedback/2026-12-20-fleet-retro-and-redteam-gates.md`](../feedback/2026-12-20-fleet-retro-and-redteam-gates.md) (22 repositories, 1,066 multi-agent sessions, 296 red-team catches, 190 false-green incidents, 287 pitfalls)
@@ -163,30 +163,36 @@ Applying Working Agreements 02, 05, and 06 against our own proposal before writi
 
 ---
 
-## 5. Phased Release & Graduation Plan
+## 5. Release Channels (`LC` / `RC` / `main`) & Phased Graduation Plan
 
-| Milestone | Contents | Estimated Total LOC | Exit / Graduation Criteria |
-|---|---|---:|---|
-| **`v4.1.0`** *(non-breaking quick wins)* | Cluster 1 bug fixes (`audit.go` identifier-boundary skip fix, polyglot markers, `on-ref-change` / `immutable` opt-in freshness, `.rebar/state/` opt-in steward flag) + Cluster 2 native `check-hygiene` (migrating `scripts/check-public-hygiene.sh`) + Cluster 4 `practices/publication-red-team.md` & advisory `rebar paper-lint` | ~1,400 | `go test -timeout 20m ./...`, `rebar check` 100% green on Ubuntu + macOS bash 3.2, `govulncheck` clean, dogfooded on `rebar` itself. |
-| **`v5.0.0-alpha`** *(Red-Team Gate Pack + Profiles)* | Cluster 3 (`rebar redteam`, `rebar interop`, `rebar visual-capture`, `rebar check-wire`) + Cluster 5 (`rebar init --profile`, Boundary-Only Contracts, `wire_hash`, `AGENTS.md` advisory cap) + Cluster 6 (`rebar gate pin`, `rebar inbox read`, `rebar worktree-prep`, `rebar build-ref`) | ~2,500 | Each new gate validated against at least one real public repo (e.g., `rebar`, `office180-md-office-converter`, `LiteBCH`, `binary-tdf-v13`, `opentdf/platform`) with at least one seeded RED negative control caught per gate. |
-| **`v5.0.0`** *(Default Flips & Graduation)* | Flip defaults: gitignored steward state (`S1-STEWARD 3.0`), `on-ref-change` freshness default, `rebar migrate` v4→v5 rules, `UPGRADING.md`, `CHARTER.md` check (no amendment needed if §2 boundaries held). | ~400 | Zero regressions across `>=3` dogfooding repos; `rebar check` + `rebar check --clean-room` + `rebar run check-hygiene` green on `rebar` itself; release checksums + `govulncheck` passing. |
+To keep agent cognitive load low while protecting public `main` trustworthiness, rebar uses a **3-tier release-channel model**:
+
+| Channel | Branch / Tag Pattern | Semver Equivalence | Purpose & Trust Guarantee | Headline / Claim Discipline |
+|---|---|---|---|---|
+| **`LC` (Lab Candidate)** | `lc/<minor>` (e.g. `lc/v4.1`), `vX.Y.Z-alpha.N` / `vX.Y.Z-beta.N` | **Explicitly equivalent to `alpha`/`beta`** | Fast iteration and early-adopter dogfooding ("may break"; interfaces still annealing). Zero private/PII leaks still strictly enforced before any public push. | Vision, intent, experimental metrics, and early empirical benchmarks welcome here; clearly marked Lab Candidate. |
+| **`RC` (Release Candidate)** | `release/vX.Y.Z-rc`, `vX.Y.Z-rc.N` | Release Candidate (`rc`) | Live soak, cross-repo integration testing, and upgrade-path verification before graduation. | Candidate release notes and pre-release benchmarks allowed with explicit scope/caveat blocks. |
+| **`main` (PROD)** | `main`, `vX.Y.Z` | Stable Production Release | Audited, CI-green, `govulncheck`-clean, trustworthy for external adopters. | **Vision and intent headlines are welcome on `main`**, but **unverified empirical performance proof headlines wait for audit + `Gaps & Known Limits`** and live on `LC`/`RC` first. |
+
+| Milestone | Channel | Contents | Estimated Total LOC | Exit / Graduation Criteria |
+|---|---|---|---:|---|
+| **`v4.1.0`** *(GO — shipping on `lc/v4.1` first)* | `lc/v4.1` → `RC` → `main` | Cluster 1 pain-killers (`audit.go` identifier-boundary polyglot skip fix, `on-ref-change` / `immutable` opt-in freshness, `.rebar/state/` opt-in steward, advisory `AGENTS.md <= 200`, fast `--staged`/`--quiet-pass`) + Cluster 2 native `check-hygiene` (`--no-waivers --binary`, `init --public`) + `rebar check --clean-room` + Cluster 4 `practices/publication-red-team.md` (`Gaps & Known Limits` default) & advisory `rebar paper-lint` | ~1,400 | `go test -timeout 20m ./...`, `rebar check` 100% green on Ubuntu + macOS bash 3.2, `scripts/check-public-hygiene.sh --range origin/main..HEAD` 0 violations, `govulncheck` clean, dogfooded on `rebar` itself. |
+| **`v5.0.0-alpha` (`LC`)** *(HELD pending `v4.1.0` & Q3/Q4)* | `lc/v5.0` | Cluster 3 (`rebar redteam`, `rebar interop`, `rebar visual-capture`, `rebar check-wire`) + Cluster 5 (`rebar init --profile`, Boundary-Only Contracts, `wire_hash`) + Cluster 6 (`rebar gate pin`, `rebar inbox read`, `rebar worktree-prep`, `rebar build-ref`) | ~2,500 | Each new gate validated against at least one real public repo (e.g., `rebar`, `office180-md-office-converter`, `LiteBCH`, `binary-tdf-v13`, `opentdf/platform`) with at least one seeded RED negative control caught per gate. |
+| **`v5.0.0`** *(Default Flips & Graduation)* | `release/v5.0.0-rc` → `main` | Flip defaults: gitignored `.rebar/state/` steward (`S1-STEWARD 3.0`), `on-ref-change` freshness default, `rebar migrate` v4→v5 rules, `UPGRADING.md`, `CHARTER.md` check (no amendment needed if §2 boundaries held). | ~400 | Zero regressions across `>=3` dogfooding repos; `rebar check` + `rebar check --clean-room` + `rebar run check-hygiene` green on `rebar` itself; release checksums + `govulncheck` passing. |
 
 ---
 
-## 6. Open Questions for Maintainer (Will)
+## 6. Maintainer Decisions & Open Questions (Will)
 
-Per Working Agreement 02, please resolve (or "go with leans") before Cluster 1 implementation begins:
+**Ratified 2026-12-20 (`Q1`, `Q2`, `Q5`, `Q6` — GO on `v4.1.0` via `lc/v4.1`):**
 
-1. **Q1 — Where should gitignored steward outputs live by default in v5.0?**
-   - *Options:* (a) `.rebar/state/` (visible inside repo root, gitignored by `rebar init` / `rebar migrate`, easy for agents to read) vs. (b) `.git/rebar/` (completely invisible to `git status` even without `.gitignore` edits, harder to discover in file explorers and varies inside git worktrees where `.git` is a file).
-   - *Lean:* **(a) `.rebar/state/`** — works cleanly in both main checkouts and worktrees, easy to inspect, and `rebar migrate` adds `.rebar/state/` to `.gitignore` automatically.
-2. **Q2 — Ship Cluster 1 bug fixes + native `check-hygiene` + `paper-lint` as `v4.1.0` first, or hold everything for `v5.0.0-alpha`?**
-   - *Lean:* **Ship `v4.1.0` first.** It delivers immediate relief on the top pain points (`os.Exit(79)` audit fix, resting-repo freshness opt-in, clean-tree steward opt-in, native hygiene guard, and Publication Red-Team SOP/`paper-lint`) with zero breaking changes.
-3. **Q3 — For `P0-3` (inbox/code decoupling), keep memos in `inbox/` on `main` + add `rebar gate pin` (code-only tree hash), or move memos to an orphan `refs/rebar/inbox` git ref?**
+1. **Q1 — RATIFIED: `.rebar/state/`** — Default gitignored steward state path is `.rebar/state/` (opt-in via `steward_state_dir = .rebar/state` in `v4.1.0`; default flip held for `v5.0`).
+2. **Q2 — RATIFIED: Ship `v4.1.0` first on `lc/v4.1`** — Land Cluster 1 pain-killers, Cluster 2 native `check-hygiene` + `--clean-room`, and Cluster 4 Publication Red-Team SOP + advisory `rebar paper-lint` first; hold Clusters 3/5/6 until `v4.1.0` completes.
+3. **Q5 — RATIFIED: Advisory `AGENTS.md <= 200` lines** — Emits `WARN` (exit 0) in `check-compliance`, configurable via `agents_max_lines` in `.rebarrc`.
+4. **Q6 — RATIFIED: Opt-in `check-hygiene`** — Enabled via `.rebarrc checks_enable = check-hygiene` (or `rebar init --public`) so private repos are not blocked on RFC-1918 IPs, while public repos (including `rebar` itself) enforce it on every commit.
+
+**Still Open (for `v5.0` Clusters 3/5/6 review after `v4.1.0`):**
+
+5. **Q3 — For `P0-3` (inbox/code decoupling), keep memos in `inbox/` on `main` + add `rebar gate pin` (code-only tree hash), or move memos to an orphan `refs/rebar/inbox` git ref?**
    - *Lean:* **Keep `inbox/` on `main` + ship `rebar gate pin` and `rebar inbox read <memo>` first.** Preserves GitHub readability and `git grep` while eliminating code-pin invalidation; revisit `refs/rebar/inbox` only if push races remain painful.
-4. **Q4 — Should `rebar visual-capture` be a built-in Go CDP subcommand in `rebar` (zero external deps, requires system Chrome) or an optional external companion script?**
+6. **Q4 — Should `rebar visual-capture` be a built-in Go CDP subcommand in `rebar` (zero external deps, requires system Chrome) or an optional external companion script?**
    - *Lean:* **Built-in pure-Go CDP subcommand** (`cli/internal/cdp/`, ~400 LOC, zero Node/Playwright deps). Solves the macOS Chrome `500px` mobile-clamp footgun once for every UI/document/paper repo.
-5. **Q5 — Should `AGENTS.md <= 200` lines be advisory (WARN, exit 0) in v5.0 or blocking at Tier 3?**
-   - *Lean:* **Advisory (WARN, exit 0)** per Working Agreement 05, configurable via `agents_max_lines` in `.rebarrc`. Rebar's own `AGENTS.md` is currently ~140 lines and passes comfortably.
-6. **Q6 — Should `rebar run check-hygiene` (native Go port of `scripts/check-public-hygiene.sh`) be included in the default `pre-commit` suite for all adopters, or enabled opt-in via `.rebarrc` (`hygiene_public = true` / `checks_enable`)?**
-   - *Lean:* **Opt-in via `.rebarrc` (`checks_enable = check-hygiene`, or enabled automatically by `rebar init --public`)** so private internal repos are not blocked on internal RFC-1918 IPs or team emails, while public repos (including `rebar` itself) enforce it on every commit.
