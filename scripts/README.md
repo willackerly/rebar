@@ -18,6 +18,7 @@ a rebar checkout.
 | `release-notes.sh <tag>` | Print CHANGELOG.md's `## <tag>` section, the GitHub Release body `.github/workflows/release.yml` publishes (it fails a tag without one). `--link-base URL` makes relative links absolute |
 | `gen-released-blobs.sh` (+ `--check`) | Regenerate `cli/internal/migrate/released-blobs.txt` and `released/` from the release tags, so `rebar migrate` recognizes unmodified copies of every released script; run at release time, after tagging |
 | `test-e2e-live.sh` | End-to-end smoke against a live LLM. Gated on the `claude` CLI; per-repo gates skip cleanly when adopted repos aren't on disk. Version triple-check (binary / `.rebar-version` / latest tag), MCP server discovery + tools/list smoke, ASK HTTP server smoke (if running), and live keyword-acceptance queries. Run after every meaningful update |
+| `check-public-hygiene.sh` | Public-repo pre-commit & diff hygiene guard (wired via `.rebarrc` `checks_extra_pre_commit`). Reads optional local `~/.config/rebar/private-blocklist.txt` (`REBAR_PRIVATE_BLOCKLIST`, zero private names in public source) plus generic private LAN-IP, workstation home-path, email, and secret-prefix checks. Supports `--staged` (default), `--commit`, `--range`, `--files` |
 
 In this repository:
 
