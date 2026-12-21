@@ -75,8 +75,8 @@ var rootCmd = &cobra.Command{
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Skip repo detection for commands that handle their own root
 		name := cmd.Name()
-		if name == "help" || name == "version" || name == "native" || name == "install-shims" {
-			return nil // native finds its own root (nativeRoot)
+		if name == "help" || name == "version" || name == "native" || name == "install-shims" || name == "paper-lint" {
+			return nil // native finds its own root (nativeRoot); paper-lint works on any markdown file
 		}
 		// ASK works in any directory, as bin/ask always did.
 		if (name == "ask" || name == "ask-agent-loop") && cmd.Parent() != nil && cmd.Parent().Name() == "rebar" {

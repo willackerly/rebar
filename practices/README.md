@@ -19,6 +19,7 @@ Reference guides for specific workflows. AGENTS.md contains the mandatory founda
 | [Worktree Collaboration](worktree-collaboration.md) | Coordinating parallel agents, merge strategy, conflict resolution |
 | [Busy Repos](busy-repos.md) | Several PRs open at once and rebar's generated files conflict on every merge |
 | [Red Team Protocol](red-team-protocol.md) | Running adversarial quality reviews before releases |
+| [Publication Red-Team Protocol](publication-red-team.md) | External papers, whitepapers, technical briefs, and front-page READMEs (`P1–P8`, `RT-1..RT-5`, `rebar paper-lint`) |
 | [Visual Fidelity](visual-fidelity.md) | Projects that produce visual output (renderers, PDF, images) |
 | [Diagram and Document Assets](diagram-and-document-assets.md) | A figure outgrows an ASCII fence; a deliverable must open in Word or PowerPoint |
 | [E2E Testing](e2e-testing.md) | Setting up or debugging E2E test infrastructure |
