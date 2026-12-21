@@ -337,10 +337,16 @@ func (s *hygieneScanner) scanLine(path string, lineno int, text string) {
 		return
 	}
 	s.checkBlocklist(path, lineno, text)
-	s.checkLANIPs(path, lineno, text)
 	s.checkHomePaths(path, lineno, text)
-	s.checkEmails(path, lineno, text)
 	s.checkSecrets(path, lineno, text)
+	// Compiled binaries pack adjacent string constants without NUL separators
+	// (e.g. Go .rodata) and include stdlib RFC base addresses, so skip generic
+	// IP/email heuristics in --binary mode while enforcing blocklist, home-path,
+	// and secret checks at zero false positives.
+	if s.mode != "binary" {
+		s.checkLANIPs(path, lineno, text)
+		s.checkEmails(path, lineno, text)
+	}
 }
 
 func (s *hygieneScanner) scanUnifiedDiff(diffBytes []byte) {

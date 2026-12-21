@@ -102,8 +102,8 @@ func TestCountSkippedTestsHonorsSourceExcludeDirs(t *testing.T) {
 			{"go conditional t.Skip not static skip", "example_test.go", "package p\nfunc f(t T) { t.Skip(\"env\") }\n", 0},
 			{"js bare xit matched", "example.test.js", "x" + "it('a', run);\n", 1},
 			{"ts test.fixme matched", "example.spec.ts", "test." + "fixme('a', run);\n", 1},
-			{"python unittest.skip decorator matched", "test_example.py", "@unittest." + "skip(\"x\")\ndef test_a(): pass\n", 1},
-			{"python pytest.mark.skip decorator matched", "test_example.py", "@pytest.mark." + "skip\ndef test_a(): pass\n", 1},
+			{"python unittest skip decorator matched", "test_example.py", "@unittest." + "skip(\"x\")\ndef test_a(): pass\n", 1},
+			{"python pytest mark skip decorator matched", "test_example.py", "@pytest.mark." + "skip\ndef test_a(): pass\n", 1},
 			{"rust ignore attribute matched", "lib_test.rs", "#" + "[ignore]\nfn t() {}\n", 1},
 			{"rust ignore with reason matched", "lib_test.rs", "#" + "[ignore = \"slow\"]\nfn t() {}\n", 1},
 		}
