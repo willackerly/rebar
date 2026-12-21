@@ -20,13 +20,27 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 	out := ctx.Stdout
 	failed := 0
 	quietPass := config.Getenv("REBAR_CHECK_QUIET_PASS") == "1"
-	runOne := func(heading string, leadBlank bool, fn func(*checks.Context) int) {
+	runStep := func(heading string, leadBlank bool, scriptName string, args []string, requireFound bool) {
 		if !quietPass {
+			if requireFound {
+				s := resolve(ctx, scriptName, false)
+				if !s.found() {
+					return
+				}
+				if leadBlank {
+					echo(out, "")
+				}
+				echo(out, heading)
+				if s.run(ctx, args, false) != 0 {
+					failed++
+				}
+				return
+			}
 			if leadBlank {
 				echo(out, "")
 			}
 			echo(out, heading)
-			if fn(ctx) != 0 {
+			if s := resolve(ctx, scriptName, false); s.found() && s.run(ctx, args, false) != 0 {
 				failed++
 			}
 			return
@@ -34,7 +48,11 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 		var buf bytes.Buffer
 		sub := *ctx
 		sub.Stdout, sub.Stderr = &buf, &buf
-		if fn(&sub) != 0 {
+		s := resolve(&sub, scriptName, false)
+		if !s.found() {
+			return
+		}
+		if s.run(&sub, args, false) != 0 {
 			if leadBlank {
 				echo(out, "")
 			}
@@ -44,33 +62,14 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 		}
 	}
 
-	if s := resolve(ctx, "check-todos.sh", false); s.found() {
-		sc := s
-		runOne("Pre-commit: checking TODO tracking...", false, func(c *checks.Context) int { return sc.run(c, nil, false) })
-	} else if !quietPass {
-		echo(out, "Pre-commit: checking TODO tracking...")
-	}
-
-	if s := resolve(ctx, "check-contract-refs.sh", false); s.found() {
-		sc := s
-		runOne("Pre-commit: checking contract references...", true, func(c *checks.Context) int { return sc.run(c, nil, false) })
-	} else if !quietPass {
-		echo(out, "")
-		echo(out, "Pre-commit: checking contract references...")
-	}
-
+	runStep("Pre-commit: checking TODO tracking...", false, "check-todos.sh", nil, false)
+	runStep("Pre-commit: checking contract references...", true, "check-contract-refs.sh", nil, false)
 	// Optional: verify numeric claims haven't drifted.
-	if s := resolve(ctx, "check-ground-truth.sh", false); s.found() {
-		sc := s
-		runOne("Pre-commit: checking ground truth metrics...", true, func(c *checks.Context) int { return sc.run(c, nil, false) })
-	}
+	runStep("Pre-commit: checking ground truth metrics...", true, "check-ground-truth.sh", nil, true)
 
 	// Opt-in public-repo hygiene guard (enabled via .rebarrc `checks_enable = check-hygiene` or `rebar init --public`).
 	if slices.Contains(config.ChecksEnableFor(ctx.Root), "check-hygiene") && config.Getenv("SKIP_HYGIENE") != "1" {
-		if s := resolve(ctx, "check-hygiene", false); s.found() {
-			sc := s
-			runOne("Pre-commit: checking public hygiene...", true, func(c *checks.Context) int { return sc.run(c, []string{"--staged"}, false) })
-		}
+		runStep("Pre-commit: checking public hygiene...", true, "check-hygiene", []string{"--staged"}, true)
 	}
 
 	if !skipExtras() {
@@ -82,8 +81,23 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 				failed++
 				continue
 			}
-			ex := e
-			runOne("Pre-commit: running extra check "+ex.Name+"...", true, func(c *checks.Context) int { return ex.Run(c, nil) })
+			if !quietPass {
+				echo(out, "")
+				echo(out, "Pre-commit: running extra check "+e.Name+"...")
+				if e.Run(ctx, nil) != 0 {
+					failed++
+				}
+				continue
+			}
+			var buf bytes.Buffer
+			sub := *ctx
+			sub.Stdout, sub.Stderr = &buf, &buf
+			if e.Run(&sub, nil) != 0 {
+				echo(out, "")
+				echo(out, "Pre-commit: running extra check "+e.Name+"...")
+				out.Write(buf.Bytes())
+				failed++
+			}
 		}
 	}
 

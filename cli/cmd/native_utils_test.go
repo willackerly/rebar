@@ -31,7 +31,7 @@ var isoTimestamp = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]
 
 var (
 	daysOld      = regexp.MustCompile(`QUICKCONTEXT is [0-9]+ days`)
-	worktreeLine = regexp.MustCompile(`(?m)^/\S+( +[0-9a-f]{7,} \[[^]]*\])$`)
+	worktreeLine = regexp.MustCompile(`(?m)^/\S+ +([0-9a-f]{7,} \[[^]]*\])$`)
 )
 
 var commitLine = regexp.MustCompile(`(?m)^(<worktree> +)?[0-9a-f]{7,12}( )`)
@@ -41,9 +41,9 @@ var refreshContextCheck = goldenCheck{
 	golden: "refresh-context",
 	normalize: func(out string) string {
 		// Days since a fixed date grow daily; git prints the work tree's
-		// physical path.
+		// physical path with version-dependent column padding.
 		out = daysOld.ReplaceAllString(out, "QUICKCONTEXT is N days")
-		out = worktreeLine.ReplaceAllString(out, "<worktree>$1")
+		out = worktreeLine.ReplaceAllString(out, "<worktree> $1")
 		// The fixtures hold dates relative to today, so commit ids change
 		// daily.
 		out = commitLine.ReplaceAllString(out, "$1<sha>$2")
