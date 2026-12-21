@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,4 +166,23 @@ func TestColdStartMaturityContractPrefix(t *testing.T) {
 			t.Fatalf("maturity = %q, want %q", got, want)
 		}
 	})
+}
+
+func TestQuietPassSuppressesPassingBodies(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".rebarrc", "tier = 1\n")
+	testutil.WriteFile(t, root, "architecture/CONTRACT-FOO.1.0.md", "# Foo\n")
+
+	t.Setenv("REBAR_CHECK_QUIET_PASS", "1")
+	var out bytes.Buffer
+	code := runPreCommit(&checks.Context{Root: root, Stdout: &out, Stderr: &out}, nil)
+	if code != 0 {
+		t.Fatalf("runPreCommit quiet-pass exit %d:\n%s", code, out.String())
+	}
+	if strings.Contains(out.String(), "Checked 0 contract references") {
+		t.Errorf("quiet-pass should suppress verbose passing body:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "Pre-commit checks passed.") {
+		t.Errorf("expected summary line:\n%s", out.String())
+	}
 }

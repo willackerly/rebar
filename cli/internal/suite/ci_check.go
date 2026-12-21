@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"fmt"
 	"github.com/willackerly/rebar/cli/internal/config"
 
@@ -101,6 +102,23 @@ func runCICheck(ctx *checks.Context, args []string) int {
 	echo(out, "Running contract and documentation checks...")
 
 	r := &ciRun{ctx: ctx}
+	quietPass := config.Getenv("REBAR_CHECK_QUIET_PASS") == "1"
+	runStep := func(label string, fn func(*checks.Context) int) {
+		if !quietPass {
+			r.header(label)
+			r.record(label, fn(ctx))
+			return
+		}
+		var buf bytes.Buffer
+		sub := *ctx
+		sub.Stdout, sub.Stderr = &buf, &buf
+		code := fn(&sub)
+		if code != 0 {
+			r.header(label)
+			out.Write(buf.Bytes())
+		}
+		r.record(label, code)
+	}
 	for _, step := range ciSteps {
 		s := resolve(ctx, step.script, false)
 		if config.Getenv(step.skip) == "1" {
@@ -116,8 +134,9 @@ func runCICheck(ctx *checks.Context, args []string) int {
 			}
 			continue
 		}
-		r.header(step.label)
-		r.record(step.label, s.run(ctx, step.args, false))
+		st := step
+		sc := s
+		runStep(st.label, func(c *checks.Context) int { return sc.run(c, st.args, false) })
 	}
 	for _, e := range Extras(ctx.Root, ExtraKey) {
 		label := "extra: " + e.Name
@@ -128,8 +147,8 @@ func runCICheck(ctx *checks.Context, args []string) int {
 			r.results = append(r.results, "FAIL  "+label+" ("+e.Path+" not found or not executable)")
 			r.failed++
 		default:
-			r.header(label)
-			r.record(label, e.Run(ctx, nil))
+			ex := e
+			runStep(label, func(c *checks.Context) int { return ex.Run(c, nil) })
 		}
 	}
 

@@ -193,3 +193,30 @@ func TestStewardContractPrefix(t *testing.T) {
 		}
 	})
 }
+
+func TestStewardStateDirOptIn(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".rebarrc", "tier = 1\nsteward_state_dir = .rebar/state\n")
+	testutil.WriteFile(t, root, "architecture/CONTRACT-S1-API.1.0.md", "# API\n## Interfaces\nx\n## Behavioral\nx\n## Errors\nx\n## Tests\nx\n## Implementing Files\nx\n")
+
+	var out, errBuf bytes.Buffer
+	ctx := &checks.Context{Root: root, Stdout: &out, Stderr: &errBuf}
+	if code := Run(ctx, nil); code != 0 {
+		t.Fatalf("steward exit %d: out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	for _, want := range []string{
+		filepath.Join(root, ".rebar", "state", "steward-report.json"),
+		filepath.Join(root, ".rebar", "state", "STEWARD_REPORT.md"),
+		filepath.Join(root, ".rebar", "state", "S1-API.1.0.json"),
+	} {
+		if _, err := os.Stat(want); err != nil {
+			t.Errorf("expected opt-in steward artifact at %s: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "STEWARD_REPORT.md")); err == nil {
+		t.Errorf("root STEWARD_REPORT.md should not be written when steward_state_dir is set")
+	}
+	if _, err := os.Stat(filepath.Join(root, "architecture", ".state")); err == nil {
+		t.Errorf("architecture/.state should not be created when steward_state_dir is set")
+	}
+}

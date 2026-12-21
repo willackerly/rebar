@@ -1,7 +1,10 @@
 package suite
 
 import (
+	"bytes"
+
 	"github.com/willackerly/rebar/cli/internal/checks"
+	"github.com/willackerly/rebar/cli/internal/config"
 )
 
 func init() {
@@ -15,39 +18,63 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 	warnOnce(ctx)
 	out := ctx.Stdout
 	failed := 0
-
-	echo(out, "Pre-commit: checking TODO tracking...")
-	if s := resolve(ctx, "check-todos.sh", false); s.found() && s.run(ctx, nil, false) != 0 {
-		failed++
-	}
-
-	echo(out, "")
-	echo(out, "Pre-commit: checking contract references...")
-	if s := resolve(ctx, "check-contract-refs.sh", false); s.found() && s.run(ctx, nil, false) != 0 {
-		failed++
-	}
-
-	// Optional: verify numeric claims haven't drifted.
-	if s := resolve(ctx, "check-ground-truth.sh", false); s.found() {
-		echo(out, "")
-		echo(out, "Pre-commit: checking ground truth metrics...")
-		if s.run(ctx, nil, false) != 0 {
+	quietPass := config.Getenv("REBAR_CHECK_QUIET_PASS") == "1"
+	runOne := func(heading string, leadBlank bool, fn func(*checks.Context) int) {
+		if !quietPass {
+			if leadBlank {
+				echo(out, "")
+			}
+			echo(out, heading)
+			if fn(ctx) != 0 {
+				failed++
+			}
+			return
+		}
+		var buf bytes.Buffer
+		sub := *ctx
+		sub.Stdout, sub.Stderr = &buf, &buf
+		if fn(&sub) != 0 {
+			if leadBlank {
+				echo(out, "")
+			}
+			echo(out, heading)
+			out.Write(buf.Bytes())
 			failed++
 		}
 	}
 
+	if s := resolve(ctx, "check-todos.sh", false); s.found() {
+		sc := s
+		runOne("Pre-commit: checking TODO tracking...", false, func(c *checks.Context) int { return sc.run(c, nil, false) })
+	} else if !quietPass {
+		echo(out, "Pre-commit: checking TODO tracking...")
+	}
+
+	if s := resolve(ctx, "check-contract-refs.sh", false); s.found() {
+		sc := s
+		runOne("Pre-commit: checking contract references...", true, func(c *checks.Context) int { return sc.run(c, nil, false) })
+	} else if !quietPass {
+		echo(out, "")
+		echo(out, "Pre-commit: checking contract references...")
+	}
+
+	// Optional: verify numeric claims haven't drifted.
+	if s := resolve(ctx, "check-ground-truth.sh", false); s.found() {
+		sc := s
+		runOne("Pre-commit: checking ground truth metrics...", true, func(c *checks.Context) int { return sc.run(c, nil, false) })
+	}
+
 	if !skipExtras() {
 		for _, e := range Extras(ctx.Root, ExtraPreCommitKey) {
-			echo(out, "")
-			echo(out, "Pre-commit: running extra check "+e.Name+"...")
 			if !e.Runnable(ctx.Root) {
+				echo(out, "")
+				echo(out, "Pre-commit: running extra check "+e.Name+"...")
 				echo(out, "FAIL: "+e.Path+" not found or not executable (.rebarrc "+ExtraPreCommitKey+")")
 				failed++
 				continue
 			}
-			if e.Run(ctx, nil) != 0 {
-				failed++
-			}
+			ex := e
+			runOne("Pre-commit: running extra check "+ex.Name+"...", true, func(c *checks.Context) int { return ex.Run(c, nil) })
 		}
 	}
 
@@ -57,7 +84,9 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 		echo(out, "To skip (not recommended): git commit --no-verify")
 		return 1
 	}
-	echo(out, "")
+	if !quietPass {
+		echo(out, "")
+	}
 	echo(out, "Pre-commit checks passed.")
 	return 0
 }
