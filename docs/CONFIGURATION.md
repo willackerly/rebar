@@ -53,9 +53,11 @@ checks_enable = check-ground-truth check-contract-headers
 
 Valid names: `check-bypass-flags check-compliance check-contract-headers
 check-contract-refs check-decay-patterns check-doc-refs check-fix-commit
-check-freshness check-ground-truth check-jtbd-presence check-prefix-uniqueness
-check-todos compute-registry steward sync-bootstrap` (a `.sh` suffix is
-accepted). Naming an ungated check is allowed and changes nothing. An unknown
+check-freshness check-ground-truth check-hygiene check-jtbd-presence
+check-prefix-uniqueness check-todos compute-registry steward sync-bootstrap` (a `.sh` suffix is
+accepted). Naming an ungated check is allowed and changes nothing; naming
+`check-hygiene` opts in to the native public-repo hygiene guard during both
+`rebar check` and `rebar check --pre-commit` (also enabled by `rebar init --public`). An unknown
 name prints one `rebar: WARN:` line on stderr per run and is ignored; it never
 fails the run. `rebar status` shows the tier and the enabled checks; `rebar
 audit --all` shows them in the tier column.
@@ -91,6 +93,10 @@ copy of `ci-check.sh` / `pre-commit.sh` does not (`rebar check` says so).
 | `source_extensions` | `CONTRACT_EXTENSIONS` (headers only) | `go ts tsx js py rs jsx` | check-todos, check-contract-refs, check-contract-headers |
 | `source_exclude_dirs` | — | `node_modules vendor dist` | check-todos, check-contract-refs, check-registry, check-freshness, audit. Single-name entries match directory **names** anywhere in the tree (never substrings); `check-freshness` and `audit` also match path entries such as `vendor/dapple/` or `rig/pins/`. `.git` and `.claude` are always skipped. |
 | `freshness_max_days` | — | `14` | check-freshness: days before a `freshness:` / `last-synced:` marker counts as stale. |
+| `freshness_mode` | `REBAR_FRESHNESS_MODE` | `calendar` | `on-ref-change` suppresses calendar staleness when no non-`inbox/` / non-`__pycache__` tracked files changed since the doc's last commit. Per-doc `freshness: immutable`, `freshness-ttl: <N>d\|immutable`, and `freshness: on-ref-change` markers are also supported. |
+| `steward_state_dir` | `REBAR_STEWARD_STATE_DIR` | unset (legacy `architecture/.state` + root `STEWARD_REPORT.md`) | Opt-in clean-tree directory (e.g. `.rebar/state`) holding both steward JSON state and `STEWARD_REPORT.md` so read-only checks never dirty tracked files. |
+| `agents_max_lines` | `REBAR_AGENTS_MAX_LINES` | `200` | Advisory (`WARN`, exit 0) line-count threshold for `AGENTS.md` in `check-compliance` (`0` disables). |
+| `clean_room_cmd` | `REBAR_CLEAN_ROOM_CMD` | unset (runs built-in `rebar check`) | Command run by `rebar check --clean-room` inside a fresh `git archive HEAD` export with an isolated `HOME`. |
 
 ## Contract namespace
 

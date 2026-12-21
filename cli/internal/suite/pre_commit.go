@@ -2,6 +2,7 @@ package suite
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/willackerly/rebar/cli/internal/checks"
 	"github.com/willackerly/rebar/cli/internal/config"
@@ -62,6 +63,14 @@ func runPreCommit(ctx *checks.Context, _ []string) int {
 	if s := resolve(ctx, "check-ground-truth.sh", false); s.found() {
 		sc := s
 		runOne("Pre-commit: checking ground truth metrics...", true, func(c *checks.Context) int { return sc.run(c, nil, false) })
+	}
+
+	// Opt-in public-repo hygiene guard (enabled via .rebarrc `checks_enable = check-hygiene` or `rebar init --public`).
+	if slices.Contains(config.ChecksEnableFor(ctx.Root), "check-hygiene") && config.Getenv("SKIP_HYGIENE") != "1" {
+		if s := resolve(ctx, "check-hygiene", false); s.found() {
+			sc := s
+			runOne("Pre-commit: checking public hygiene...", true, func(c *checks.Context) int { return sc.run(c, []string{"--staged"}, false) })
+		}
 	}
 
 	if !skipExtras() {

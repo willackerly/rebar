@@ -14,6 +14,7 @@ var (
 	checkColdStart bool
 	checkQuietPass bool
 	checkStaged    bool
+	checkCleanRoom bool
 )
 
 var checkCmd = &cobra.Command{
@@ -45,10 +46,17 @@ func init() {
 	checkCmd.Flags().BoolVar(&checkColdStart, "cold-start", false, "run the advisory session-start checks")
 	checkCmd.Flags().BoolVar(&checkQuietPass, "quiet-pass", false, "suppress output of passing checks (print failures and summary only)")
 	checkCmd.Flags().BoolVar(&checkStaged, "staged", false, "signal checks to inspect staged git changes where supported")
-	checkCmd.MarkFlagsMutuallyExclusive("pre-commit", "cold-start")
+	checkCmd.Flags().BoolVar(&checkCleanRoom, "clean-room", false, "export HEAD via git archive into a temp dir with isolated HOME and run checks")
+	checkCmd.MarkFlagsMutuallyExclusive("pre-commit", "cold-start", "clean-room")
 }
 
 func runCheck(cmd *cobra.Command, args []string) error {
+	if checkCleanRoom {
+		if code := runCleanRoom(cfg.RepoRoot, os.Stdout, os.Stderr); code != 0 {
+			os.Exit(code)
+		}
+		return nil
+	}
 	if checkQuietPass {
 		os.Setenv("REBAR_CHECK_QUIET_PASS", "1")
 		defer os.Unsetenv("REBAR_CHECK_QUIET_PASS")

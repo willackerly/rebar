@@ -3,9 +3,10 @@ package suite
 import (
 	"bytes"
 	"fmt"
-	"github.com/willackerly/rebar/cli/internal/config"
+	"slices"
 
 	"github.com/willackerly/rebar/cli/internal/checks"
+	"github.com/willackerly/rebar/cli/internal/config"
 )
 
 func init() {
@@ -137,6 +138,14 @@ func runCICheck(ctx *checks.Context, args []string) int {
 		st := step
 		sc := s
 		runStep(st.label, func(c *checks.Context) int { return sc.run(c, st.args, false) })
+	}
+	if slices.Contains(config.ChecksEnableFor(ctx.Root), "check-hygiene") {
+		if config.Getenv("SKIP_HYGIENE") == "1" {
+			r.skip("Public Hygiene")
+		} else if s := resolve(ctx, "check-hygiene", false); s.found() {
+			sc := s
+			runStep("Public Hygiene", func(c *checks.Context) int { return sc.run(c, []string{"--staged"}, false) })
+		}
 	}
 	for _, e := range Extras(ctx.Root, ExtraKey) {
 		label := "extra: " + e.Name

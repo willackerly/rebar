@@ -153,13 +153,18 @@ func TestCheckTierAndUnknownChecks(t *testing.T) {
 	}
 }
 
-// KnownChecks is the scripts' list (_REBAR_KNOWN_CHECKS in
-// scripts/_rebar-config.sh, deleted in rebar 4.0), so checks_enable names
-// valid in a 3.x project stay valid.
+// KnownChecks includes every 3.x script name (_REBAR_KNOWN_CHECKS in
+// scripts/_rebar-config.sh, deleted in rebar 4.0) so checks_enable names
+// valid in a 3.x project stay valid, plus opt-in v4.1+ checks.
 func TestKnownChecksMatchScripts(t *testing.T) {
 	bash := strings.Fields("check-bypass-flags check-compliance check-contract-headers check-contract-refs check-decay-patterns check-doc-refs check-fix-commit check-freshness check-ground-truth check-jtbd-presence check-prefix-uniqueness check-todos compute-registry steward sync-bootstrap")
-	if !slices.Equal(bash, KnownChecks) {
-		t.Fatalf("KnownChecks = %q\nbash list   = %q", KnownChecks, bash)
+	for _, name := range bash {
+		if !slices.Contains(KnownChecks, name) {
+			t.Fatalf("KnownChecks missing legacy 3.x check %q: %q", name, KnownChecks)
+		}
+	}
+	if !slices.Contains(KnownChecks, "check-hygiene") {
+		t.Fatalf("KnownChecks missing opt-in check-hygiene: %q", KnownChecks)
 	}
 }
 
