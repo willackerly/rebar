@@ -357,7 +357,9 @@ loses its entry, and `--prune-missing` drops every such stale entry; pruning
 an entry that still counts toward a floor (see Ratchets) takes
 `--allow-floor-drop`. The commit message lists each entry the commit changed
 without the file changing in it (`Integrity-added: <path>`,
-`Integrity-refreshed: <path>`, `Integrity-pruned: <path>`), so a commit that
+`Integrity-refreshed: <path>`, `Integrity-pruned: <path>`; a file `rebar
+sync` re-signs because git merged it cleanly from two signed versions gets
+`Integrity-resigned: <path>`), so a commit that
 changes only the manifest says which entries it rewrote; entries of files the
 commit stages, deletions included, get no line, as the diff shows them. A
 path with a control character is written as a quoted string, so a file name

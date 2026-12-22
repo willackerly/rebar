@@ -48,15 +48,26 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
   staleness.
 - **`rebar sync <target> [--rebase]`.** Merge or replay, keep the entry that
   matches each merged file, and re-sign through `rebar commit` only the files
-  git merged cleanly from two signed versions. Everything else is listed for a
-  human and not signed.
+  git merged cleanly from two signed versions, each named in an
+  `Integrity-resigned: <path>` line. Everything else is listed for a human
+  and not signed, and the commit sync makes refuses to sign any protected
+  file it did not approve. Decisions come from the merged index and each
+  side's tree, hashed in checkout form. `--rebase` replays in a temporary
+  worktree with git hooks disabled for the replayed commits.
 - **`rebar migrate-manifest`.** One commit: schema 2.0, registry entry
   dropped, registry untracked and gitignored.
 - **`rebar commit`** keeps the entry of a staged file that already records
   its content.
 - **Untracked protected files fail `rebar verify --strict` and `rebar push`.**
 - **`rebar init` on an initialized repo** adds missing entries only. It no
-  longer re-signs everything.
+  longer re-signs everything. A fresh `rebar init` signs the scripts it
+  creates.
+- **An unreadable manifest is an error, never "no manifest".** Conflict
+  markers, a duplicate entry, an entry in the wrong category or an unknown
+  schema stop commit, init (unless `--force`), verify, push, diff and sign,
+  and point at `rebar sync`, never at `rebar init`.
+- **`rebar push` checks the registry** (not skippable with `SKIP_REGISTRY`
+  when it is committed). `compute-registry --check` never writes.
 - Design note, not implemented: integrity in commit trailers
   (`feedback/2026-12-22-integrity-in-commit-trailers.md`).
 - Tests: `scripts/tests/merge-friendly-manifest.test.sh` (T1–T9, including
