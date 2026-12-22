@@ -343,6 +343,13 @@ Don't run `rebar init`: the manifest exists, and v4.0.x `rebar init` re-signs
 every protected file. A v4.0.x CLI is reading a schema 2.0 manifest (one JSON object per line).
 Upgrade that machine or CI image to v4.1 (v4.1 writes schema 2.0, which v4.0.x cannot read: every clone and pinned CI image must upgrade together).
 
+If a v4.0.x `rebar commit` already ran there, it did not fail: it replaced
+the manifest with entries for only the files it staged, and v4.1 `rebar
+verify --strict` lists every other protected file as Untracked. Restore the
+manifest from before that commit (`git checkout <commit>~ --
+.rebar/integrity.json`), then sign that commit's protected files with v4.1
+`rebar commit -m "re-sign" <files>`.
+
 ---
 
 ## 🎯 Scaling & Adoption

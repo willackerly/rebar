@@ -382,7 +382,12 @@ Then switch for good if you used `--no-switch` (step 1).
 > schema 2.0 manifest fails with "no integrity manifest found — run 'rebar
 > init' first / parsing manifest: invalid character '{' after top-level
 > value". Don't run `rebar init` there: v4.0.x re-signs every protected file.
-> Upgrade the CLI. v4.1 reads both schemas.
+> And v4.0.x `rebar commit` does not fail at all: it replaces the manifest
+> with entries for only the files that commit stages (`rebar verify --strict`
+> with v4.1 then lists every other protected file as Untracked). To recover,
+> restore the manifest from the commit before (`git checkout <commit>~ --
+> .rebar/integrity.json`) and re-sign that commit's files with v4.1
+> `rebar commit`. Upgrade the CLI. v4.1 reads both schemas.
 
 v4.1 changes the on-disk manifest: `.rebar/integrity.json` schema 2.0 is one
 JSON line per entry. Upgrade every

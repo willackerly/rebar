@@ -145,7 +145,8 @@ values, so read it with `jq -s . .rebar/integrity.json`, not a
 single-document parser.
 
 Schema 1.0 (rebar v4.0.x) was one indented document with a `modified_at` per
-entry. v4.1 reads it and writes 2.0. v4.0.x CLIs cannot read 2.0 whenever it saves the manifest.
+entry. v4.1 reads it, and writes 2.0 whenever it saves the manifest. v4.0.x
+CLIs cannot read 2.0.
 `rebar migrate-manifest` does the move in one commit. See
 `practices/busy-repos.md` and `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`.
 

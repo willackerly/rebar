@@ -22,7 +22,9 @@ All notable changes to rebar. Versioned with [semver](https://semver.org/).
 > `.rebar/integrity.json` in schema 2.0, which v4.0.x CLIs can't read. They
 > fail with "no integrity manifest found — run 'rebar init' first / parsing
 > manifest: invalid character '{' after top-level value". **Don't follow that
-> hint:** in v4.0.x, `rebar init` re-signs every protected file. Upgrade the
+> hint:** in v4.0.x, `rebar init` re-signs every protected file. Worse,
+> v4.0.x `rebar commit` does not fail: it takes the manifest for missing and
+> replaces it with entries for only the files that commit stages. Upgrade the
 > CLI instead. v4.1 reads both schemas. See UPGRADING.md § Upgrading from v4.0 to v4.1.
 
 ### Merge-friendly integrity: derived files out, one line per entry, `rebar sync`
