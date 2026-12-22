@@ -23,7 +23,9 @@
 #       and rebar sync refuses a dirty work tree
 #   T8  migration: a schema 1.0 manifest that tracks a committed registry is
 #       moved by rebar migrate-manifest in one commit; verify --strict passes;
-#       a migration whose commit fails is rolled back
+#       a migration whose commit fails is rolled back; NEGATIVE: with
+#       anything staged (a protected file edited with plain git, say)
+#       migrate-manifest refuses and changes nothing, so it never signs it
 #   T9  the registry is checked, not signed: compute-registry --check (in
 #       rebar verify) catches a missing or stale committed registry; a stale
 #       uncommitted local copy is reported, not failed, and not rewritten;
@@ -229,6 +231,15 @@ out="$(rbin "$R8-fail" migrate-manifest)"; code=$?
 check "T8: a failed migrate-manifest commit is reported as rolled back" eval '[ $code -ne 0 ] && contains "$out" -F "rolled back"'
 check "T8: ... the manifest, the committed registry and .gitignore are as they were" \
   eval '[ "$(cat "$R8-fail/.rebar/integrity.json")" = "$before_manifest" ] && [ "$(cat "$R8-fail/.gitignore")" = "$before_ignore" ] && [ -n "$(g -C "$R8-fail" ls-files architecture/CONTRACT-REGISTRY.md)" ] && [ -z "$(g -C "$R8-fail" status --porcelain --untracked-files=no)" ]'
+# NEGATIVE: something already staged is not swept into (and signed by) the
+# migration commit.
+cp -R "$R8" "$R8-staged"
+echo "sneaky" >> "$R8-staged/architecture/CONTRACT-A.1.0.md" && g -C "$R8-staged" add architecture/CONTRACT-A.1.0.md
+before_manifest="$(cat "$R8-staged/.rebar/integrity.json")"; before_head="$(g -C "$R8-staged" rev-parse HEAD)"
+out="$(rbin "$R8-staged" migrate-manifest)"; code=$?
+check "T8: migrate-manifest refuses when files are staged" eval '[ $code -ne 0 ] && contains "$out" -F "files are staged"'
+check "T8: ... and changes nothing (no commit, manifest as it was)" \
+  eval '[ "$(g -C "$R8-staged" rev-parse HEAD)" = "$before_head" ] && [ "$(cat "$R8-staged/.rebar/integrity.json")" = "$before_manifest" ]'
 before="$(cd "$R8" && g rev-parse HEAD)"
 out="$(rbin "$R8" migrate-manifest)"; code=$?
 check "T8: rebar migrate-manifest succeeds in one commit" \

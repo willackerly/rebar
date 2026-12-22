@@ -43,6 +43,17 @@ func init() {
 
 func runMigrateManifest(cmd *cobra.Command, args []string) error {
 	root := cfg.RepoRoot
+	// The migration commit goes through rebar commit, which signs whatever
+	// is staged: anything already staged would be signed in a commit whose
+	// message says only "migration".
+	for _, f := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"} {
+		if gitPathExists(root, f) {
+			return fmt.Errorf("a merge, rebase or cherry-pick is in progress (%s): finish or abort it, then migrate in a commit of its own", f)
+		}
+	}
+	if out, _ := gitx.Run(root, nil, "diff", "--cached", "--name-only"); strings.TrimSpace(out) != "" {
+		return fmt.Errorf("files are staged; migrate-manifest makes a commit of its own and would commit (and sign) them too. Commit or unstage them first:\n%s", out)
+	}
 	data, err := os.ReadFile(integrity.ManifestPath(cfg.RebarDir))
 	if err != nil {
 		return fmt.Errorf("no manifest to migrate: %w", err)
