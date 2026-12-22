@@ -59,7 +59,6 @@ repo() {
     for c in A B C D; do contract "architecture/CONTRACT-$c.1.0.md" "$c.1.0"; done
     printf 'def test_x():\n    assert True\n' > tests/test_x.py
     "$REBAR" init >/dev/null 2>&1 || exit 1
-    rm -f scripts/ci-check.sh
     "$REBAR" run compute-registry >/dev/null 2>&1
     g add -A && g commit -q -m base || exit 1
   ) || fail "building the repo in $dir"
@@ -74,7 +73,7 @@ repo "$R"
 M="$R/.rebar/integrity.json"
 check "T1: the header line has schema_version 2.0" contains "$(head -1 "$M")" -F '"schema_version":"2.0"'
 check "T1: one line per entry, blank line between" \
-  eval '[ "$(grep -c "\"path\":" "$M")" = 6 ] && [ "$(sed -n 2p "$M")" = "" ] && [ "$(sed -n 4p "$M")" = "" ]'
+  eval '[ "$(grep -c "\"path\":" "$M")" = 7 ] && [ "$(sed -n 2p "$M")" = "" ] && [ "$(sed -n 4p "$M")" = "" ]'
 check "T1: entries are sorted by path" \
   eval '[ "$(grep -o "\"path\":\"[^\"]*\"" "$M")" = "$(grep -o "\"path\":\"[^\"]*\"" "$M" | LC_ALL=C sort)" ]'
 check "T1: no modified_at" eval '! contains "$(cat "$M")" -F modified_at'

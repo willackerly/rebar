@@ -55,7 +55,6 @@ repo() {
     printf 'def test_x():\n    assert True\n' > tests/test_x.py
     eval "$setup"
     "$REBAR" init >/dev/null 2>&1 || exit 1
-    rm -f scripts/ci-check.sh
     "$REBAR" run compute-registry >/dev/null 2>&1
     g add -A && g commit -q -m base || exit 1
   ) || fail "building the repo in $dir"

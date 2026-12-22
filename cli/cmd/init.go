@@ -104,6 +104,12 @@ func runInit(cmd *cobra.Command, args []string) error {
 		manifest = integrity.NewManifest(repoID)
 	}
 
+	// Bootstrap v2 files if missing, before the scan: the scripts it
+	// creates (scripts/ci-check.sh, scripts/pre-commit.sh) are protected,
+	// and signing them here is what lets verify --strict and push pass
+	// right after init.
+	bootstrapped := bootstrapV2Files(root)
+
 	// Scan and hash all protected files
 	salt, _ := integrity.LoadSalt(rebarDir)
 	files, err := integrity.ScanProtectedFiles(root)
@@ -171,9 +177,6 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 	// Create .rebarrc if missing
 	ensureRebarRC(root)
-
-	// Bootstrap v2 files if missing
-	bootstrapped := bootstrapV2Files(root)
 
 	// Summary
 	fmt.Printf("\nREBAR initialized\n")

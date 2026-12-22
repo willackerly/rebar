@@ -7,6 +7,8 @@
 #   T3  rebar init on an initialized repo does not re-sign an edited
 #       protected file (it used to bless any uncommitted edit); it adds an
 #       entry for a file that has none; --force still re-signs everything
+#   T4  a fresh rebar init signs the scripts it creates (scripts/ci-check.sh,
+#       scripts/pre-commit.sh): verify --strict passes right after init
 #
 # Runs the rebar binary under test (lib.sh: REBAR_TEST_BIN).
 set -uo pipefail
@@ -30,7 +32,6 @@ mkdir -p "$R/architecture" "$R/scripts"
   printf '#!/bin/sh\nexit 0\n' > scripts/pre-commit.sh && chmod +x scripts/pre-commit.sh
   printf '# CONTRACT:A.1.0\n\n## Purpose\n\nA.\n' > architecture/CONTRACT-A.1.0.md
   "$REBAR" init >/dev/null 2>&1 || exit 1
-  rm -f scripts/ci-check.sh
   g add -A && g commit -q -m base || exit 1
   g init -q --bare "$TMP/remote.git" && g remote add origin "$TMP/remote.git"
 ) || fail "building the repo"
@@ -61,5 +62,16 @@ check "T3: the edited file still fails verify after rebar init" \
 check "T3: rebar init added an entry for the file that had none" eval '! contains "$out" -F "? architecture/CONTRACT-C.1.0.md"'
 rb init --force >/dev/null
 check "T3: rebar init --force still re-signs everything" contains "$(rb verify --strict)" -F 'Integrity verified'
+
+# --- T4: fresh init signs what it creates -------------------------------------------
+F="$TMP/fresh"
+mkdir -p "$F/architecture"
+printf '# CONTRACT:A.1.0\n\n## Purpose\n\nA.\n' > "$F/architecture/CONTRACT-A.1.0.md"
+( cd "$F" && g init -q -b main && "$REBAR" init >/dev/null 2>&1 ) || fail "T4: init"
+check "T4: init created scripts/ci-check.sh and scripts/pre-commit.sh" \
+  eval '[ -f "$F/scripts/ci-check.sh" ] && [ -f "$F/scripts/pre-commit.sh" ]'
+check "T4: both have entries" \
+  eval 'grep -q "\"path\":\"scripts/ci-check.sh\"" "$F/.rebar/integrity.json" && grep -q "\"path\":\"scripts/pre-commit.sh\"" "$F/.rebar/integrity.json"'
+check "T4: verify --strict passes right after init" contains "$( cd "$F" && "$REBAR" verify --strict 2>&1)" -F 'Integrity verified'
 
 [ "$failures" -eq 0 ] || fail "$failures check(s) failed"
