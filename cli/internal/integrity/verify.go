@@ -19,7 +19,7 @@ type VerifyResult struct {
 	// NoHead is set outside a git repository or before the first commit:
 	// Missing entries cannot be told apart, and none is called stale.
 	NoHead    bool
-	Untracked []string // on disk but not in manifest
+	Untracked []string // on disk but not in manifest; makes the result unclean
 	Ratchets  []RatchetResult
 	Clean     bool
 }
@@ -127,10 +127,13 @@ func Verify(repoRoot string, manifest *Manifest, salt []byte) (*VerifyResult, er
 		}
 	}
 
-	// Check for untracked protected files (on disk but not in manifest)
+	// Check for untracked protected files (on disk but not in manifest).
+	// They fail verification: a protected file that was never signed could
+	// otherwise be edited freely.
 	for path := range diskSet {
 		if _, exists := manifestSet[path]; !exists {
 			result.Untracked = append(result.Untracked, path)
+			result.Clean = false
 		}
 	}
 
