@@ -53,7 +53,11 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	// Integrity
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
 	if err != nil {
-		fmt.Printf("\n  Integrity:   not initialized — run 'rebar init'\n")
+		if manifestMissing(err) {
+			fmt.Printf("\n  Integrity:   not initialized — run 'rebar init'\n")
+		} else {
+			fmt.Printf("\n  Integrity:   ✗ manifest unreadable — run 'rebar verify' for details (do not run rebar init)\n")
+		}
 		return nil
 	}
 

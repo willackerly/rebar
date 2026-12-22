@@ -36,7 +36,7 @@ func runPush(cmd *cobra.Command, args []string) error {
 	fmt.Println("Verifying integrity...")
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
 	if err != nil {
-		return fmt.Errorf("no manifest — run 'rebar init' first")
+		return manifestError(err)
 	}
 
 	salt, _ := integrity.LoadSalt(cfg.RebarDir)

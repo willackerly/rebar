@@ -77,6 +77,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 2. Load or create manifest
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
+	if err != nil && !manifestMissing(err) {
+		return manifestError(err)
+	}
 	if err != nil {
 		// No manifest yet — that's OK, we'll create one
 		repoID := ""

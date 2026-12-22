@@ -37,7 +37,7 @@ func init() {
 func runVerify(cmd *cobra.Command, args []string) error {
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
 	if err != nil {
-		return fmt.Errorf("no integrity manifest found — run 'rebar init' first\n%w", err)
+		return manifestError(err)
 	}
 
 	// Salt is optional — HMAC checks skip if unavailable

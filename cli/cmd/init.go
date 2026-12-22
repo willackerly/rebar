@@ -86,8 +86,19 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 	// Create or update manifest
 	var manifest *integrity.Manifest
+	loaded := false
 	if existing && !forceInit {
-		manifest, _ = integrity.LoadManifest(rebarDir)
+		m, err := integrity.LoadManifest(rebarDir)
+		switch {
+		case err == nil:
+			manifest, loaded = m, true
+		case !manifestMissing(err):
+			return manifestError(err)
+		}
+	} else if existing && forceInit {
+		if _, err := integrity.LoadManifest(rebarDir); err != nil && !manifestMissing(err) {
+			fmt.Fprintf(os.Stderr, "warning: the existing manifest is unreadable (%v); --force rebuilds it by re-signing every protected file on disk, blessing any edit. Review `git diff` of the protected files first.\n", err)
+		}
 	}
 	if manifest == nil {
 		manifest = integrity.NewManifest(repoID)
@@ -104,7 +115,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	// signed: re-signing an existing entry would bless whatever is on disk,
 	// uncommitted edits included. `rebar verify` reports entries that no
 	// longer match; `rebar commit` re-signs them after review.
-	addOnly := existing && !forceInit && manifest != nil && len(manifest.Checksums) > 0
+	addOnly := loaded
 	totalFiles, kept := 0, 0
 	for cat, paths := range files {
 		if manifest.Checksums[cat] == nil {

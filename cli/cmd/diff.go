@@ -19,7 +19,7 @@ var diffCmd = &cobra.Command{
 func runDiff(cmd *cobra.Command, args []string) error {
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
 	if err != nil {
-		return fmt.Errorf("no manifest — run 'rebar init' first")
+		return manifestError(err)
 	}
 
 	changed := false
