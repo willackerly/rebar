@@ -52,7 +52,12 @@ replayed commits (their content was checked when they were first
 committed); the final re-sign commit goes through rebar commit and its
 checks.
 
-Needs a clean work tree: every byte sync signs comes from a commit.`,
+Needs a clean work tree: every byte sync signs comes from a commit. Each
+side's manifest is read with that side's own .rebarrc, and both must be
+readable before anything is merged.
+
+After committing, sync runs rebar verify and exits non-zero if it fails
+(the commit stays; fix what verify reports).`,
 	Args: cobra.ExactArgs(1),
 	RunE: runSync,
 }
@@ -71,6 +76,12 @@ func git(root string, args ...string) (string, int) {
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
+	defer func() {
+		for _, d := range sideRoots {
+			os.RemoveAll(d)
+		}
+		sideRoots = nil
+	}()
 	root := cfg.RepoRoot
 	target := args[0]
 	if out, _ := git(root, "status", "--porcelain", "--untracked-files=no"); strings.TrimSpace(out) != "" {
@@ -210,7 +221,7 @@ func side(root, rev string, h *blobHasher) (integrity.SyncSide, error) {
 		if err != nil {
 			return s, fmt.Errorf("reading the manifest at %s: %w", rev, err)
 		}
-		m, err := integrity.ParseManifest(root, data)
+		m, err := integrity.ParseManifest(sideConfigRoot(root, rev, blobs), data)
 		if err != nil {
 			return s, fmt.Errorf("the manifest at %s is unreadable: %w", shortRev(root, rev), err)
 		}
@@ -218,6 +229,26 @@ func side(root, rev string, h *blobHasher) (integrity.SyncSide, error) {
 	}
 	return s, nil
 }
+
+// sideConfigRoot returns a directory holding rev's own .rebarrc (none if
+// rev has none), so the side's manifest is read with the contracts dir and
+// prefix that side was configured with, not the merged tree's.
+func sideConfigRoot(root, rev string, blobs map[string]string) string {
+	dir, err := os.MkdirTemp("", "rebar-sync-rc-")
+	if err != nil {
+		return root
+	}
+	sideRoots = append(sideRoots, dir)
+	if blob, ok := blobs[".rebarrc"]; ok {
+		if data, err := exec.Command("git", "-C", root, "cat-file", "blob", blob).Output(); err == nil {
+			os.WriteFile(filepath.Join(dir, ".rebarrc"), data, 0o644)
+		}
+	}
+	return dir
+}
+
+// sideRoots are the directories sideConfigRoot made; runSync removes them.
+var sideRoots []string
 
 func shortRev(root, rev string) string {
 	if s := gitx.Subst(root, "rev-parse", "--short", rev); s != "" {
@@ -331,6 +362,14 @@ func syncByMerge(root, target, targetRev string) error {
 	if baseRev == targetRev {
 		fmt.Printf("Already up to date with %s.\n", target)
 		return nil
+	}
+	// Both manifests must be readable before anything is merged: a merge
+	// left in progress over an unreadable manifest has nothing to settle.
+	h := &blobHasher{root: root, memo: map[string]string{}}
+	for _, rev := range []string{oursRev, targetRev} {
+		if _, err := side(root, rev, h); err != nil {
+			return fmt.Errorf("%w\nnothing was merged: fix the manifest first (see rebar verify)", err)
+		}
 	}
 	out, code := git(root, "merge", "--no-commit", "--no-ff", targetRev)
 	fmt.Print(out)
@@ -490,7 +529,8 @@ func entryFor(root, p string) *integrity.FileEntry {
 	return nil
 }
 
-// reportVerify prints the verify verdict after a sync.
+// reportVerify prints the verify verdict after a sync, and fails when
+// verify does (as rebar verify --strict would).
 func reportVerify(root string) error {
 	m, err := integrity.LoadManifest(filepath.Join(root, ".rebar"))
 	if err != nil {
@@ -506,5 +546,5 @@ func reportVerify(root string) error {
 		return nil
 	}
 	fmt.Print(integrity.FormatResult(r))
-	return nil
+	return fmt.Errorf("the sync is committed, but rebar verify reports the problems above; fix them with the commands it prints")
 }

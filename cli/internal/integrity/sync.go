@@ -232,17 +232,25 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 			human(p, "its merged content could not be read from git")
 			continue
 		}
+		// A kept entry goes in the category the merged tree's config gives
+		// the path (a side may have filed it under its own config).
+		in := func(cat string) string {
+			if c := classified[p]; c != "" {
+				return c
+			}
+			return cat
+		}
 		switch {
 		case inManA && eA.SHA256 == m:
-			put(catA, p, eA)
+			put(in(catA), p, eA)
 			res.Allowed[p] = m
 			continue
 		case inManB && eB.SHA256 == m:
-			put(catB, p, eB)
+			put(in(catB), p, eB)
 			res.Allowed[p] = m
 			continue
 		case inManO && eO.SHA256 == m:
-			put(catO, p, eO)
+			put(in(catO), p, eO)
 			res.Allowed[p] = m
 			continue
 		}

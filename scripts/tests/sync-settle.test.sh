@@ -18,7 +18,8 @@
 #       a merged file signed on one side is matched, one signed on both sides
 #       is re-signed; verify --strict passes (review finding 5)
 #   S6  a protected file only in the work tree (never git-added) takes no
-#       part: sync merges, and the file stays unsigned (probe r12)
+#       part: sync merges, the file stays unsigned, and sync exits non-zero
+#       because the verify it runs after committing reports it (probe r12)
 #   S8  contracts_dir under a test dir (src/contracts): a test file added
 #       there with plain git is reported by sync as needing a human, like
 #       any protected file (the scan and sync classify alike) (probe T6b)
@@ -33,6 +34,11 @@
 #   S13 --rebase stopping on the branch's own unsigned commit (a later
 #       commit signs it) says "your commit <sha>", not "theirs", and points
 #       at merge mode, which succeeds (probe t_rebase.sh T3)
+#   S14 NEGATIVE: an unreadable manifest at HEAD stops sync before git merge
+#       runs (nothing merged, no merge in progress)
+#   S15 each side's manifest is read with that side's own .rebarrc: theirs
+#       moves contracts_dir so a path ours filed as a test becomes a
+#       contract; sync merges and the result verifies
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -204,7 +210,8 @@ repo "$R"
   printf 'def test_wip():\n    assert True\n' > tests/test_wip.py # never git-added
 ) || fail "S6 setup"
 out=$(rbin "$R" sync main); code=$?
-check "S6: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S6: rebar sync commits, then exits non-zero on verify's report" \
+  eval '[ "$code" -ne 0 ] && contains "$out" -F "the sync is committed, but rebar verify reports" && contains "$out" -F "tests/test_wip.py"'
 check "S6: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
 check "S6: the work-tree-only file is not signed or committed" \
   eval '! grep -q test_wip.py "$R/.rebar/integrity.json" && [ -z "$(g -C "$R" ls-files tests/test_wip.py)" ]'
@@ -328,6 +335,44 @@ check "S13: it blames your commit, by sha" contains "$out" -F "your commit $c1 c
 check "S13: it does not say theirs" eval '! contains "$out" -F "theirs"'
 check "S13: it points at merge mode" contains "$out" -F "Merge instead (rebar sync main)"
 check "S13: merge mode succeeds" eval 'rbin "$R" sync main >/dev/null'
+
+# --- S14: unreadable manifest at HEAD ----------------------------------------------
+R="$TMP/headunreadable"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b other
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main && g checkout -q -b feat
+  printf '<<<<<<< HEAD\n' >> .rebar/integrity.json && g commit -q -am "broken manifest (plain git)"
+) || fail "S14 setup"
+before=$(g -C "$R" rev-parse HEAD)
+out=$(rbin "$R" sync other); code=$?
+check "S14: rebar sync fails before merging" eval '[ "$code" -ne 0 ] && contains "$out" -F "nothing was merged"'
+check "S14: no merge in progress, no commit" eval '! merge_head "$R" && [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]'
+
+# --- S15: each side's manifest under its own .rebarrc -------------------------------
+R="$TMP/sideconfig"
+repo "$R"
+(
+  cd "$R" || exit 1
+  mkdir -p src/contracts
+  contract src/contracts/CONTRACT-z.spec.md z.spec
+  "$REBAR" commit -m "z (a test under the default config)" src/contracts/CONTRACT-z.spec.md >/dev/null 2>&1 || exit 1
+  grep -q '"path":"src/contracts/CONTRACT-z.spec.md","category":"tests"' .rebar/integrity.json || exit 1
+  g checkout -q -b other
+  for c in A B C D; do g mv -k "architecture/CONTRACT-$c.1.0.md" src/contracts/; done
+  printf 'contracts_dir = src/contracts\n' >> .rebarrc
+  "$REBAR" init --force >/dev/null 2>&1 && g add -A && g commit -q -m "contracts to src/contracts" || exit 1
+  grep -q '"path":"src/contracts/CONTRACT-z.spec.md","category":"contracts"' .rebar/integrity.json || exit 1
+  g checkout -q main && g checkout -q -b feat
+  printf 'def test_q():\n    assert 1\n' > tests/test_q.py && "$REBAR" commit -m q tests/test_q.py >/dev/null 2>&1
+) || fail "S15 setup"
+out=$(rbin "$R" sync other); code=$?
+check "S15: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S15: z is filed as a contract, as the merged config says" \
+  eval 'grep -q "\"path\":\"src/contracts/CONTRACT-z.spec.md\",\"category\":\"contracts\"" "$R/.rebar/integrity.json"'
+check "S15: verify --strict passes" eval 'rbin "$R" verify --strict >/dev/null'
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"
