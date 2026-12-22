@@ -173,14 +173,25 @@ file_hash = SHA256(file_contents)
 role_hmac = HMAC-SHA256(role_salt, file_hash)
 ```
 
-The `role_hmac` in the manifest proves the file was last written through a
-`rebar` command operating under that role. If someone edits the file directly
-(bypassing the CLI), the `role_hmac` won't match — they don't know the salt.
+**What `role_hmac` does not do.** It does not detect edits, and it proves
+nothing to anyone but the clone that wrote it. `repo_salt` lives in
+`.rebar/salt`, which is gitignored: every clone, CI runner and machine has its
+own salt (`rebar init` creates one). So an entry written in one clone has a
+`role_hmac` no other clone can check, and an edit made anywhere with plain git
+is caught by the sha256, not the HMAC. `rebar verify` never fails on an HMAC
+mismatch alone; with a salt, it only words a hash mismatch as "MODIFIED
+outside rebar CLI" instead of "MODIFIED (hash mismatch)". Treat `role_hmac`
+as decorative.
 
-**Storage:** `repo_salt` lives in `.rebar/salt` (gitignored). When cloning,
-`rebar init` generates a new salt and re-signs everything. The salt is
-per-machine, not per-repo — it proves "went through the CLI on this machine,"
-not "came from a specific origin."
+**The defence is the sha256 plus review.** An entry records the hash of the
+committed content. Any change to a protected file outside `rebar commit`
+leaves the entry stale, and `rebar verify --strict` (in CI and `rebar push`)
+fails until someone signs it. Whoever signs it changes a line of
+`.rebar/integrity.json` in the same commit, so the protection is a reviewer
+reading the manifest diff (and the `Integrity-*:` lines of the commit
+message) next to the file diff. Anyone with write access can still run
+`rebar commit` on a bad edit: the manifest makes that visible, it does not
+prevent it. For "who approved this", use signatures (section 5).
 
 ### Ratchets
 
@@ -329,7 +340,8 @@ rebar push                  # Replaces `git push`
 5. Commits (including the updated integrity manifest)
 
 There is no `--no-verify` flag. The only bypass is `git commit` directly,
-which is detectable via `rebar verify` (hashes won't have valid role HMACs).
+which `rebar verify` detects: the committed file no longer matches its
+entry's sha256.
 
 **Refreshing entries.** Named files git has nothing to stage for are
 re-signed: their content is already committed (it arrived by a merge, rebase
@@ -374,15 +386,16 @@ through `rebar commit`. What it removes is the need to touch the file to do so.
 > ```
 > Layer 0: File contents          "what is the data?"
 > Layer 1: SHA-256 hashes         "has it changed?"        ← integrity
-> Layer 2: Role HMACs             "did it go through CLI?" ← provenance
+> Layer 2: Role HMACs             per-clone, decorative    (detects nothing; see Role Salts)
 > Layer 3: Digital signatures     "who attests to this?"   ← authenticity
 > ```
 
 ### 5.1 Purpose
 
-The hash system answers: "this file went through the REBAR CLI under role X."
-It does NOT answer: "who was sitting at the keyboard" or "which CI system
-ran this check." Digital signatures close that gap.
+The hash system answers: "this file is what the last signed commit
+recorded, and that commit's manifest diff shows who changed the entry." It
+does NOT answer: "who was sitting at the keyboard" or "which CI system ran
+this check." Digital signatures close that gap.
 
 Use cases that require signatures:
 
@@ -656,7 +669,7 @@ pull will see the warning.
 │                    WHAT EACH LAYER PROVES                    │
 ├───────────────┬─────────────────────────────────────────────┤
 │ SHA-256 hash  │ File has not been modified since last check │
-│ Role HMAC     │ Modification went through rebar CLI         │
+│ Role HMAC     │ Nothing outside the clone that wrote it     │
 │ Ed25519 sig   │ A specific identity attests to this state   │
 │ Policy check  │ Required identities have all signed         │
 ├───────────────┼─────────────────────────────────────────────┤
@@ -672,7 +685,8 @@ pull will see the warning.
 **Adoption is incremental:**
 
 1. `rebar verify` — hashes only (zero setup beyond `rebar init`)
-2. `rebar verify` with role HMACs — automatic once CLI is used
+2. Review of `.rebar/integrity.json` diffs in every PR (what makes the
+   hashes a defence: see Role Salts)
 3. `rebar verify --signatures` — requires `rebar key init` per identity
 4. `rebar verify --signatures --require-roles` — requires policy file
 
