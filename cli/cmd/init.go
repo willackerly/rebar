@@ -127,9 +127,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 
 			entry := integrity.FileEntry{
-				SHA256:     hash,
-				Role:       role,
-				}
+				SHA256: hash,
+				Role:   role,
+			}
 
 			// Compute role HMAC if salt available
 			if salt != nil {

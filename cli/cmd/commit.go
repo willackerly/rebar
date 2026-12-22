@@ -213,8 +213,8 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			role = integrity.DefaultRoleForCategory(cat)
 		}
 		entry := integrity.FileEntry{
-			SHA256:     hash,
-			Role:       role,
+			SHA256: hash,
+			Role:   role,
 		}
 		if salt != nil {
 			roleSalt := integrity.ComputeRoleSalt(salt, role)
