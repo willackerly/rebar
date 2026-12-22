@@ -86,26 +86,35 @@ installed in every clone, and forge merge buttons never run them):
   (`registry_committed = false`): it's gitignored and generated where it's
   read. Set `registry_committed = true` to keep it browsable on the forge.
 - **The manifest is one line per entry** (schema 2.0), sorted by path, with a
-  blank line between entries and no timestamps. Plain git merges branches
-  that change different files, neighbouring entries included, and so does the
-  merge button.
-- **`rebar sync <branch>`** settles what plain git can't: two branches that
-  changed the same protected file, or added entries in the same gap. It keeps
-  the entry whose hash matches the merged file. It re-signs a file only when
-  git cleanly merged two versions that each side had signed. Anything else
-  (an unsigned change, a content conflict) is listed for a person and not
-  signed.
+  blank line between entries and no timestamps. Plain git, and so the merge
+  button, merges most branches that change different files (the lists below).
+- **`rebar sync <branch>`** settles what plain git can't. It keeps the entry
+  whose hash matches the merged file. It re-signs a file only when git
+  cleanly merged two versions that each side had signed, and names it in an
+  `Integrity-resigned:` line of the commit. Anything else (an unsigned
+  change, a content conflict, a protected file no side signed) is listed for
+  a person and not signed.
 
-## What still conflicts
+## What merges, what still conflicts
 
-Changes that really overlap still conflict under plain git, as they should:
+Measured with plain `git merge`, no driver. These merge:
 
-- two branches changing the same protected file: the file's own text, and
-  one line of `integrity.json`;
-- two branches adding protected files whose entries sort into the same gap
-  (for example, both after the last entry);
-- two branches adding contracts whose registry rows are adjacent, if the
-  registry is committed.
+- two branches changing different protected files, neighbouring entries
+  included;
+- two branches adding protected files whose entries sort into different gaps;
+- a change to a file and an entry added right after it.
+
+These conflict in `integrity.json`:
+
+- two branches changing the same protected file (one line, plus the file's
+  own text if the edits overlap);
+- two branches adding entries in the same gap (for example, both after the
+  last entry, or two new tests that sort next to each other);
+- an entry added right before an entry the other branch changed;
+- a deletion next to an entry the other branch changed (in some cases,
+  depending on which neighbour; plan for it);
+- and, if the registry is committed, two branches adding contracts whose
+  registry rows are adjacent.
 
 Merge or rebase with `rebar sync <target>` (or `rebar sync <target> --rebase`)
 and it settles the manifest. Without it, take either side of

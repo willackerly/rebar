@@ -113,9 +113,13 @@ It's idempotent ("Already migrated").
 | new entries in different gaps | merges |
 | the same file | conflicts on that one line (a real overlap) |
 | new entries in the **same** gap (e.g. both append at the end) | conflicts (git cannot order two inserts at one point) |
+| a file, and add a new entry right **before** it on the other branch | conflicts (the insert and the change touch the same blank line) |
+| delete a file, and change its neighbour's entry on the other branch | conflicts in some cases, depending on the neighbour |
 
-The last row is a git limit no layout fixes without a driver. `rebar sync`
-settles it, and so does taking either side and re-signing.
+The last three rows are git limits no layout fixes without a driver (the
+review measured the last two with probe p8 after the first draft of this
+table claimed only the same-gap case). `rebar sync` settles them, and so does
+taking either side and re-signing.
 
 **Why the blank line?** git treats changes on adjacent lines as one
 overlapping hunk. One unchanged line between entries keeps them apart.

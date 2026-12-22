@@ -122,13 +122,25 @@ per protected file, sorted by path, with a blank line between lines:
 ```
 
 The layout is what lets plain git merge it, forge merge buttons included. A
-commit changes only the lines of the files it signs. The blank line keeps
-edits to neighbouring entries from touching, and git conflicts only on
-changes that touch. Two branches that change the same file's entry conflict on
-that one line. Two branches that add entries in the same gap (both appending
-at the end, say) also conflict there. `rebar sync <branch>` settles both. The
-header is written once by `rebar init`. Entries carry no timestamp, and the
-ratchet floors are derived from the entries. The file is a stream of JSON
+commit changes only the lines of the files it signs, and the blank line
+between entries keeps most neighbouring edits apart. Measured with plain
+`git merge` (no driver; scripts/tests/merge-friendly-manifest.test.sh and the
+review probes):
+
+| Branch A | Branch B | Plain git |
+|---|---|---|
+| changes file X | changes file Y (any other entry, adjacent included) | merges |
+| adds an entry in one gap | adds one in another gap | merges |
+| changes X | adds an entry right **after** X | merges |
+| adds a test or contract | changes a contract | merges |
+| changes X | changes X | **conflicts** (one line) |
+| adds an entry | adds one in the **same** gap (both appending at the end, say) | **conflicts** |
+| changes X | adds an entry right **before** X | **conflicts** |
+| deletes X | changes the entry next to X | **conflicts** in some cases (it depends on which neighbour; plan for it) |
+
+`rebar sync <branch>` settles each conflicting case (see `rebar sync --help`).
+The header is written once by `rebar init`. Entries carry no timestamp, and
+the ratchet floors are derived from the entries. The file is a stream of JSON
 values, so read it with `jq -s . .rebar/integrity.json`, not a
 single-document parser.
 

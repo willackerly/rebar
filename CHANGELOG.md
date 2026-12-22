@@ -36,9 +36,11 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
 
 - **Manifest schema 2.0** (not readable by v4.0.x). One JSON line per entry, sorted by path,
   with a blank line between entries and no `modified_at`. Plain git (and
-  forge merge buttons) merges edits to different files, including
-  neighbouring entries. v4.1 reads schema 1.0 and writes 2.0. v4.0.x
-  cannot read 2.0.
+  forge merge buttons) merges most edits to different files, neighbouring
+  entries included. It still conflicts on the same file, on two inserts in
+  the same gap, on an insert right before an entry the other branch changed,
+  and on some deletions next to one; `practices/busy-repos.md` lists the
+  cases. v4.1 reads schema 1.0 and writes 2.0. v4.0.x cannot read 2.0.
 - **The contract registry is derived, not protected.** It has no manifest
   entry, and `rebar verify` runs `compute-registry --check`. New `.rebarrc`
   key `registry_committed` (default `false`): the registry is gitignored and

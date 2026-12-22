@@ -336,7 +336,7 @@ signs none of it. Review those files, then `rebar commit` them.
 continue. When you're done, run `rebar verify` and apply the fixes it prints
 (above): re-sign MODIFIED files, and track files it lists as Untracked
 (taking one side drops entries the other side added). Don't merge hashes by
-hand. See [busy-repos.md](practices/busy-repos.md#what-still-conflicts).
+hand. See [busy-repos.md](practices/busy-repos.md#what-merges-what-still-conflicts).
 
 ### "no integrity manifest found — run 'rebar init' first" / "parsing manifest: invalid character '{' after top-level value"
 Don't run `rebar init`: the manifest exists, and v4.0.x `rebar init` re-signs
