@@ -28,7 +28,7 @@ var initCmd = &cobra.Command{
 }
 
 func init() {
-	initCmd.Flags().BoolVar(&forceInit, "force", false, "re-generate salt and re-hash (for re-keying after clone)")
+	initCmd.Flags().BoolVar(&forceInit, "force", false, "re-generate salt and re-sign every protected file (re-keying; blesses what is on disk)")
 	// init handles its own repo root
 	_ = rand.Reader // ensure crypto/rand is imported
 }
@@ -100,13 +100,25 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("scanning files: %w", err)
 	}
 
-	totalFiles := 0
+	// On an initialized repo (no --force), only files without an entry are
+	// signed: re-signing an existing entry would bless whatever is on disk,
+	// uncommitted edits included. `rebar verify` reports entries that no
+	// longer match; `rebar commit` re-signs them after review.
+	addOnly := existing && !forceInit && manifest != nil && len(manifest.Checksums) > 0
+	totalFiles, kept := 0, 0
 	for cat, paths := range files {
 		if manifest.Checksums[cat] == nil {
 			manifest.Checksums[cat] = map[string]integrity.FileEntry{}
 		}
 		role := integrity.DefaultRoleForCategory(cat)
 		for _, p := range paths {
+			if addOnly {
+				if _, ok := manifest.Checksums[cat][filepath.ToSlash(p)]; ok {
+					kept++
+					totalFiles++
+					continue
+				}
+			}
 			fullPath := filepath.Join(root, p)
 			hash, err := integrity.HashFile(fullPath)
 			if err != nil {
@@ -157,6 +169,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 	fmt.Printf("  Repo ID:    %s\n", repoID)
 	fmt.Printf("  Directory:  %s\n", rebarDir)
 	fmt.Printf("  Protected:  %d files tracked\n", totalFiles)
+	if addOnly {
+		fmt.Printf("              %d existing entries kept as signed (not re-signed; use --force to re-key)\n", kept)
+	}
 	for cat, paths := range files {
 		if len(paths) > 0 {
 			fmt.Printf("    %-14s %d files\n", cat+":", len(paths))
