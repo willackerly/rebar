@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test (rebar 5 follow-ups, feedback/2026-12-22-merge-friendly-manifest-and-sync.md):
+# Regression test (v4.1 follow-ups, feedback/2026-12-22-merge-friendly-manifest-and-sync.md):
 #
 #   T1  an untracked protected file (on disk, no entry) fails
 #       rebar verify --strict, and rebar push refuses

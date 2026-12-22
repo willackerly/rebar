@@ -1,12 +1,12 @@
-# Integrity in commit trailers, no manifest (design note, next major)
+# Integrity in commit trailers, no manifest (design note, a future major)
 
 **Source:** maintainer decision 2026-12-22, item E of
 [2026-12-22-merge-friendly-manifest-and-sync.md](2026-12-22-merge-friendly-manifest-and-sync.md)
 **Type:** design note. Research only: **not implemented**, and no code on any
 branch.
-**Status:** proposed for the major after the schema 2.0 manifest. The
-maintainer called it "rebar 5"; if this release ships as v5.0.0, this is the
-major after it (see that proposal's open question 1).
+**Status:** proposed for a future major release. The maintainer first called
+it "rebar 5"; on 2026-12-22 the manifest work that would have been 5.0.0
+shipped as v4.1.0 instead, so the trailers design isn't tied to a version.
 
 ## Idea
 

@@ -269,7 +269,7 @@ func RCValueOr(repoRoot, key, envVar, def string) string {
 
 // RegistryCommitted reports whether the project commits its generated
 // contract registry (.rebarrc registry_committed, env
-// REBAR_REGISTRY_COMMITTED; default false from rebar 5). When false the
+// REBAR_REGISTRY_COMMITTED; default false since v4.1). When false the
 // registry is gitignored and generated where it is read (`rebar check`
 // generates it first), and compute-registry --check only checks a local copy.
 func RegistryCommitted(repoRoot string) bool {

@@ -16,7 +16,7 @@ import (
 
 // Manifest is the central integrity tracking document at .rebar/integrity.json.
 //
-// On disk (schema 2.0, rebar 5) it is one JSON object per line: a header
+// On disk (schema 2.0, since rebar v4.1) it is one JSON object per line: a header
 // line, then one line per protected file, sorted by path, with a blank line
 // between lines:
 //
@@ -35,7 +35,7 @@ import (
 // ratchet floors are derived from the entries (see DerivedFloors).
 //
 // LoadManifest also reads the schema 1.0 layout (one indented JSON
-// document, rebar 4); Save always writes 2.0, so the first rebar command that
+// document, rebar v4.0.x); Save always writes 2.0, so the first rebar command that
 // saves the manifest converts it. The conversion is deterministic, so two
 // branches converting the same manifest write the same lines.
 //

@@ -72,11 +72,11 @@ go_modules = 16         # exact: changes rarely, worth a deliberate edit
 
 Raise a floor occasionally (for example at release time), not in every PR.
 
-## The manifest and the registry (rebar 5)
+## The manifest and the registry (v4.1)
 
-Rebar 4 still conflicted on `integrity.json` whenever two branches re-signed
+Rebar v4.0 still conflicted on `integrity.json` whenever two branches re-signed
 the same protected file. Every contract change re-signed
-`CONTRACT-REGISTRY.md`, so in practice that was nearly every merge. Rebar 5
+`CONTRACT-REGISTRY.md`, so in practice that was nearly every merge. v4.1
 removes the cause instead of adding a merge driver (drivers have to be
 installed in every clone, and forge merge buttons never run them):
 
@@ -139,9 +139,9 @@ matters for a busy repo. In short:
    a local `merge.ours.driver` setting to do anything, it never applies to
    PR merges on GitHub, and taking our side drops entries the other branch
    added.
-6. Rebar 5: run `rebar migrate-manifest` in that PR (schema 2.0, registry no
+6. v4.1: run `rebar migrate-manifest` in that PR (schema 2.0, registry no
    longer committed) and bring other branches up to date with
-   `rebar sync <main>`. See UPGRADING.md § Upgrading from v4.
+   `rebar sync <main>`. See UPGRADING.md § Upgrading from v4.0 to v4.1.
 
 Regression tests: `scripts/tests/merge-friendly.test.sh`,
 `scripts/tests/merge-friendly-manifest.test.sh`, and in `cli/internal/integrity`

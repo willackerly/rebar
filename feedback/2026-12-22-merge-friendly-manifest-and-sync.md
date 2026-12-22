@@ -1,7 +1,7 @@
 # Merge-friendly integrity: derived files out, one line per entry, `rebar sync`
 
 **Source:** a downstream repo and a monorepo consumer (rebar v4.0.2), 2026-12-22
-**Type:** bug + feature (breaking: manifest schema 2.0)
+**Type:** bug + feature (manifest schema 2.0: v4.0.x CLIs can't read it)
 **Status:** decided by the maintainer 2026-12-22. Items 1–3 implemented on
 branch `feat/merge-friendly-manifest`; the follow-ups are separate commits on
 the same branch. Supersedes
@@ -32,7 +32,7 @@ the signing model.
 | 2 | (B) Manifest one line per entry, sorted, blank-line separated, no `modified_at` | implemented |
 | 3 | (H1) `rebar sync <target> [--rebase]` | implemented |
 | 4 | (G) Merge driver shelved | recorded (shelved proposal annotated) |
-| 5 | (E) Integrity in commit trailers, next major | design note only: [2026-12-22-integrity-in-commit-trailers.md](2026-12-22-integrity-in-commit-trailers.md) |
+| 5 | (E) Integrity in commit trailers, a future major | design note only: [2026-12-22-integrity-in-commit-trailers.md](2026-12-22-integrity-in-commit-trailers.md) |
 | F1 | Untracked protected files fail `verify --strict` and `rebar push` | implemented, separate commit |
 | F2 | `rebar init` on an initialized repo stops re-signing everything | implemented, separate commit |
 
@@ -51,7 +51,7 @@ already gitignored.
   `contract_count` (derived from the entries) and the scanned count both lose
   it together, and no ratchet moves.
 - `.rebarrc registry_committed` (env `REBAR_REGISTRY_COMMITTED`). **Default
-  `false` in rebar 5.0.0:**
+  `false` from v4.1.0:**
   - `false`: the registry is gitignored (`rebar init` adds the line). `rebar
     check` generates it before the checks that read it (doc references,
     prefix uniqueness). `compute-registry --check` refreshes a stale local
@@ -137,7 +137,7 @@ list has nothing shared.
   since the whole file changed. `rebar sync main` reads every side's manifest
   from its commit in either layout, so it settles that too.
 - Why not migration-only (no automatic write)? That would mean keeping a 1.0
-  writer alive through rebar 5 for no gain.
+  writer alive through v4.1 for no gain.
 
 ## 3. `rebar sync <target> [--rebase]`
 
@@ -234,21 +234,19 @@ compares it, because a named re-sign is an explicit request.
   blessed any uncommitted edit. `rebar init --force` (new salt, re-sign
   everything) is unchanged.
 
-## Version: v5.0.0 (lean)
+## Version: v4.1.0 (maintainer decision 2026-12-22)
 
-Schema 2.0 is unreadable by v4 CLIs, so every clone and every pinned CI image
-must upgrade together, and the registry default flips. Under the versioning
-policy that's a major. Ship it as `v5.0.0-rc.1` on `main` first (the
-annealing channel), with a downstream repo and the monorepo consumer as the field
-repos.
+Ships as **v4.1.0**, first as `v4.1.0-rc.1` (the annealing channel in
+CHANGELOG's versioning policy), with a downstream repo and the monorepo consumer as
+the field repos. The proposal leaned v5.0.0. The maintainer chose a minor:
+v4.1 still reads every v4.0 manifest, and the migration is one command.
 
-That makes the commit-trailers design (item 5), which the owner called
-"rebar 5", the **next** major after this. Alternatively, rename this
-release's line, if the owner wants "rebar 5" to mean trailers.
+**The compatibility cost, stated in CHANGELOG and UPGRADING:** v4.1 writes
+manifest schema 2.0, which v4.0.x CLIs cannot read. Every clone and every
+pinned CI image must upgrade together.
 
-The alternative is v4.1.0 with a 1.0 writer kept as the default and 2.0
-opt-in. That's rejected: two writers, and the merge benefit only for those
-who opt in.
+The commit-trailers design (item 5) is for a future major, not tied to a
+version number.
 
 ## Adopter migration (a downstream repo, a monorepo consumer)
 
@@ -272,17 +270,16 @@ who opt in.
    `rebar sync <target>` locally and push.
 5. Remove any `.rebar/integrity.json merge=…` line from `.gitattributes`.
 
-## Open questions for maintainer
+## Open questions for maintainer (all answered 2026-12-22)
 
-1. **Version naming:** v5.0.0 for this, and trailers in the next major?
-   (lean: yes)
-2. **`registry_committed` default:** `false` from 5.0.0, as implemented?
-   The rebar source repo opts in to `true`. (lean: yes)
-3. **Class 2 (auto re-sign of a clean merge of two signed versions):** keep
-   it, or always ask a human? (lean: keep. It's the common "both edited the
-   same contract in different sections" case, and the merge adds no unsigned
-   bytes.)
-4. **Same-gap insertions** still conflict under plain git. Accept, with sync
-   as the fix? (lean: yes. The alternative is a driver, which was shelved.)
-5. **`rebar sync --rebase` and merge commits on the branch:** refused today.
-   Worth supporting? (lean: no; use merge mode.)
+1. ~~**Version naming**~~ **Decided:** v4.1.0 (rc first); trailers in a
+   future major.
+2. ~~**`registry_committed` default**~~ **Decided:** `false` from v4.1.0;
+   the rebar source repo opts in to `true`.
+3. **Decided:** keep the class 2 auto re-sign (named in sync's output).
+4. **Decided:** accepted. Same-gap insertions conflict under plain git;
+   `rebar sync` is the fix.
+5. **Decided:** accepted for now. `rebar sync --rebase` refuses branches with
+   merge commits; use merge mode.
+6. **Decided:** push and open the PR after the independent review's
+   findings are fixed.

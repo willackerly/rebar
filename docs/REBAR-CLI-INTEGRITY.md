@@ -108,7 +108,7 @@ freely. The integrity system protects the *methodology*, not the product.
 
 ### Manifest Structure
 
-Schema 2.0 (rebar 5): one JSON object per line. A header line, then one line
+Schema 2.0 (since rebar v4.1): one JSON object per line. A header line, then one line
 per protected file, sorted by path, with a blank line between lines:
 
 ```
@@ -132,8 +132,8 @@ ratchet floors are derived from the entries. The file is a stream of JSON
 values, so read it with `jq -s . .rebar/integrity.json`, not a
 single-document parser.
 
-Schema 1.0 (rebar 4) was one indented document with a `modified_at` per
-entry. rebar 5 reads it and writes 2.0 whenever it saves the manifest.
+Schema 1.0 (rebar v4.0.x) was one indented document with a `modified_at` per
+entry. v4.1 reads it and writes 2.0. v4.0.x CLIs cannot read 2.0 whenever it saves the manifest.
 `rebar migrate-manifest` does the move in one commit. See
 `practices/busy-repos.md` and `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`.
 

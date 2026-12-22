@@ -16,7 +16,14 @@ All notable changes to rebar. Versioned with [semver](https://semver.org/).
 
 ---
 
-## Unreleased (proposed v5.0.0)
+## Unreleased (v4.1.0; v4.1.0-rc.1 first)
+
+> **Upgrade every clone and every pinned CI image together.** v4.1 writes
+> `.rebar/integrity.json` in schema 2.0, which v4.0.x CLIs can't read. They
+> fail with "no integrity manifest found — run 'rebar init' first / parsing
+> manifest: invalid character '{' after top-level value". **Don't follow that
+> hint:** in v4.0.x, `rebar init` re-signs every protected file. Upgrade the
+> CLI instead. v4.1 reads both schemas. See UPGRADING.md § Upgrading from v4.0 to v4.1.
 
 ### Merge-friendly integrity: derived files out, one line per entry, `rebar sync`
 
@@ -27,10 +34,10 @@ touched protected files, because each re-signed the shared
 `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`. The merge-driver
 alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
 
-- **Breaking: manifest schema 2.0.** One JSON line per entry, sorted by path,
+- **Manifest schema 2.0** (not readable by v4.0.x). One JSON line per entry, sorted by path,
   with a blank line between entries and no `modified_at`. Plain git (and
   forge merge buttons) merges edits to different files, including
-  neighbouring entries. Rebar 5 reads schema 1.0 and writes 2.0. Rebar 4
+  neighbouring entries. v4.1 reads schema 1.0 and writes 2.0. v4.0.x
   cannot read 2.0.
 - **The contract registry is derived, not protected.** It has no manifest
   entry, and `rebar verify` runs `compute-registry --check`. New `.rebarrc`

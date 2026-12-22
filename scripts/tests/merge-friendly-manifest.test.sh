@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test: the rebar 5 manifest merges with plain git, and rebar sync
+# Regression test: the v4.1 manifest (schema 2.0) merges with plain git, and rebar sync
 # settles what plain git cannot. See
 # feedback/2026-12-22-merge-friendly-manifest-and-sync.md.
 #
@@ -192,7 +192,7 @@ R8="$TMP/migrate"
 repo "$R8"
 (
   cd "$R8" || exit 1
-  # Rebuild the rebar 4 state: a schema 1.0 manifest with modified_at and an
+  # Rebuild the v4.0.x state: a schema 1.0 manifest with modified_at and an
   # entry for the registry, which is committed.
   sed '/CONTRACT-REGISTRY.md/d' .gitignore > .gitignore.new && mv .gitignore.new .gitignore
   python3 - "$PWD" <<'PY' || exit 1
@@ -213,7 +213,7 @@ v1 = {"schema_version": "1.0", "generated_at": hdr["generated_at"], "generated_b
       "repo_id": hdr["repo_id"], "checksums": cs}
 open(os.path.join(root, ".rebar/integrity.json"), "w").write(json.dumps(v1, indent=2) + "\n")
 PY
-  g add -A && g add -f architecture/CONTRACT-REGISTRY.md && g commit -q -m "rebar 4 layout" || exit 1
+  g add -A && g add -f architecture/CONTRACT-REGISTRY.md && g commit -q -m "v4.0.x layout" || exit 1
 ) || fail "T8: building the schema 1.0 repo"
 check "T8: fixture: the registry is committed and in the manifest" \
   eval '[ -n "$(cd "$R8" && g ls-files architecture/CONTRACT-REGISTRY.md)" ] && contains "$(cat "$R8/.rebar/integrity.json")" -F CONTRACT-REGISTRY'

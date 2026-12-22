@@ -16,7 +16,7 @@ var migrateManifestMessage string
 
 var migrateManifestCmd = &cobra.Command{
 	Use:   "migrate-manifest",
-	Short: "Move to the rebar 5 manifest: one line per entry, registry not committed",
+	Short: "Move to the v4.1 manifest: one line per entry, registry not committed",
 	Long: `One commit, through rebar commit, that:
 
   - rewrites .rebar/integrity.json in schema 2.0 (one line per entry, sorted

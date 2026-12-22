@@ -375,10 +375,17 @@ individually with `rebar run <check>`.
 
 Then switch for good if you used `--no-switch` (step 1).
 
-## Upgrading from v4 to v5
+## Upgrading from v4.0 to v4.1
 
-Rebar 5 changes the on-disk manifest: `.rebar/integrity.json` schema 2.0 is
-one JSON line per entry, and **rebar 4 cannot read it**. Upgrade every
+> **v4.1 writes manifest schema 2.0, which v4.0.x CLIs can't read.** Upgrade
+> every clone and every pinned CI image together. A v4.0.x CLI that meets a
+> schema 2.0 manifest fails with "no integrity manifest found — run 'rebar
+> init' first / parsing manifest: invalid character '{' after top-level
+> value". Don't run `rebar init` there: v4.0.x re-signs every protected file.
+> Upgrade the CLI. v4.1 reads both schemas.
+
+v4.1 changes the on-disk manifest: `.rebar/integrity.json` schema 2.0 is one
+JSON line per entry. Upgrade every
 machine and every pinned CI image together. Then, in one PR merged while few
 branches are open:
 
