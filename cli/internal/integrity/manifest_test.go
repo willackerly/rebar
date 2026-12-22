@@ -219,7 +219,7 @@ const v1Manifest = `{
 `
 
 func TestV1ManifestConvertsToOneLinePerEntry(t *testing.T) {
-	m, err := ParseManifest([]byte(v1Manifest))
+	m, err := ParseManifest(t.TempDir(), []byte(v1Manifest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestV1ManifestConvertsToOneLinePerEntry(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("schema 2.0 layout:\n%s\nwant:\n%s", data, want)
 	}
-	again, err := ParseManifest(data)
+	again, err := ParseManifest(t.TempDir(), data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,17 +253,61 @@ func TestParseManifestRejectsConflictsAndDuplicates(t *testing.T) {
 	conflicted := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n\n" +
 		"<<<<<<< ours\n{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n=======\n" +
 		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"2\",\"role\":\"t\",\"role_hmac\":\"\"}\n>>>>>>> theirs\n"
-	if _, err := ParseManifest([]byte(conflicted)); err != ErrConflictMarkers {
+	if _, err := ParseManifest(t.TempDir(), []byte(conflicted)); err != ErrConflictMarkers {
 		t.Fatalf("conflict markers: err = %v", err)
 	}
 	dup := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n\n" +
 		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n\n" +
 		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"2\",\"role\":\"t\",\"role_hmac\":\"\"}\n"
-	if _, err := ParseManifest([]byte(dup)); err == nil || !strings.Contains(err.Error(), "two entries") {
+	if _, err := ParseManifest(t.TempDir(), []byte(dup)); err == nil || !strings.Contains(err.Error(), "two entries") {
 		t.Fatalf("duplicate entries: err = %v", err)
 	}
-	if _, err := ParseManifest([]byte(`{"schema_version":"3.0"}`)); err == nil {
+	if _, err := ParseManifest(t.TempDir(), []byte(`{"schema_version":"3.0"}`)); err == nil {
 		t.Fatal("unknown schema accepted")
+	}
+}
+
+// The same path in two categories, and an entry in a category its location
+// does not give it, make a manifest unreadable; only the registry in the
+// contracts dir is derived (dropped).
+func TestParseManifestCategories(t *testing.T) {
+	hdr := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n"
+	entry := func(p, cat string) string {
+		return "\n{\"path\":\"" + p + "\",\"category\":\"" + cat + "\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n"
+	}
+	root := t.TempDir()
+
+	twoCats := hdr + entry("tests/test_a.py", "contracts") + entry("tests/test_a.py", "tests")
+	if _, err := ParseManifest(root, []byte(twoCats)); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Errorf("same path in two categories: err = %v", err)
+	}
+	v1 := `{"schema_version":"1.0","repo_id":"r","generated_at":"2026-01-02T03:04:05Z","generated_by":"x","checksums":{` +
+		`"tests":{"tests/test_a.py":{"sha256":"1","role":"t","role_hmac":""}},` +
+		`"contracts":{"tests/test_a.py":{"sha256":"1","role":"t","role_hmac":""}}}}`
+	if _, err := ParseManifest(root, []byte(v1)); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Errorf("schema 1.0, same path in two categories: err = %v", err)
+	}
+	moved := hdr + entry("architecture/CONTRACT-A.1.0.md", "tests")
+	if _, err := ParseManifest(root, []byte(moved)); err == nil || !strings.Contains(err.Error(), "category") {
+		t.Errorf("a contract's entry in tests: err = %v", err)
+	}
+	// A path no rule classifies (config changed, say) is left to verify.
+	if _, err := ParseManifest(root, []byte(hdr+entry("docs/notes.md", "contracts"))); err != nil {
+		t.Errorf("unclassified path: err = %v", err)
+	}
+
+	m, err := ParseManifest(root, []byte(hdr+entry("architecture/CONTRACT-REGISTRY.md", "contracts")+entry("scripts/CONTRACT-REGISTRY.md", "enforcement")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Checksums[CategoryContracts]["architecture/CONTRACT-REGISTRY.md"]; ok {
+		t.Error("the registry in the contracts dir was not dropped")
+	}
+	if _, ok := m.Checksums[CategoryEnforcement]["scripts/CONTRACT-REGISTRY.md"]; !ok {
+		t.Error("a file named CONTRACT-REGISTRY.md outside the contracts dir was dropped")
+	}
+	if IsDerived(root, "docs/CONTRACT-REGISTRY.md") || !IsDerived(root, "architecture/CONTRACT-REGISTRY.md") {
+		t.Error("IsDerived: only <contracts_dir>/CONTRACT-REGISTRY.md is derived")
 	}
 }
 

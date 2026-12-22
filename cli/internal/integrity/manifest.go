@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/willackerly/rebar/cli/internal/config"
 )
 
 // Manifest is the central integrity tracking document at .rebar/integrity.json.
@@ -112,22 +114,25 @@ func ManifestPath(rebarDir string) string {
 	return filepath.Join(rebarDir, "integrity.json")
 }
 
-// IsDerived reports whether a manifest path names a generated file that is
-// no longer protected: the contract registry (CONTRACT-REGISTRY.md), which
-// `rebar run compute-registry` derives from the contracts and
-// `compute-registry --check` checks instead. Entries of derived files are
-// dropped when a manifest is read.
-func IsDerived(p string) bool {
-	return path.Base(filepath.ToSlash(p)) == "CONTRACT-REGISTRY.md"
+// IsDerived reports whether the repo-relative path p, in the repo at
+// repoRoot, is a generated file that is no longer protected: the contract
+// registry (<contracts_dir>/CONTRACT-REGISTRY.md), which `rebar run
+// compute-registry` derives from the contracts and `compute-registry
+// --check` checks instead. A file of that name anywhere else is not derived.
+// Entries of derived files are dropped when a manifest is read.
+func IsDerived(repoRoot, p string) bool {
+	dir := filepath.ToSlash(config.ContractsDirFor(repoRoot))
+	return filepath.ToSlash(p) == path.Join(dir, "CONTRACT-REGISTRY.md")
 }
 
-// LoadManifest reads .rebar/integrity.json (schema 1.0 or 2.0).
+// LoadManifest reads .rebar/integrity.json (schema 1.0 or 2.0) of the repo
+// whose .rebar directory is rebarDir.
 func LoadManifest(rebarDir string) (*Manifest, error) {
 	data, err := os.ReadFile(ManifestPath(rebarDir))
 	if err != nil {
 		return nil, fmt.Errorf("loading manifest: %w", err)
 	}
-	m, err := ParseManifest(data)
+	m, err := ParseManifest(filepath.Dir(rebarDir), data)
 	if err != nil {
 		return nil, fmt.Errorf("parsing manifest: %w", err)
 	}
@@ -159,9 +164,13 @@ type line struct {
 	Signatures  []Signature `json:"signatures,omitempty"`
 }
 
-// ParseManifest parses a manifest in either schema. Entries of derived files
-// (IsDerived) are dropped.
-func ParseManifest(data []byte) (*Manifest, error) {
+// ParseManifest parses a manifest of the repo at repoRoot, in either schema.
+// Entries of derived files (IsDerived) are dropped. A path listed twice, in
+// one category or in two, and an entry whose category is not the one the
+// path's location gives it (ClassifyPath), make the manifest unreadable: an
+// entry moved to another category would be checked by that category's
+// rules, not its own.
+func ParseManifest(repoRoot string, data []byte) (*Manifest, error) {
 	for _, l := range bytes.Split(data, []byte("\n")) {
 		for _, mark := range []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"} {
 			if bytes.HasPrefix(l, []byte(mark)) {
@@ -211,8 +220,10 @@ func ParseManifest(data []byte) (*Manifest, error) {
 			if m.Checksums[l.Category] == nil {
 				m.Checksums[l.Category] = map[string]FileEntry{}
 			}
-			if _, dup := m.Checksums[l.Category][l.Path]; dup {
-				return nil, fmt.Errorf("two entries for %s", l.Path)
+			for _, files := range m.Checksums {
+				if _, dup := files[l.Path]; dup {
+					return nil, fmt.Errorf("two entries for %s", l.Path)
+				}
 			}
 			m.Checksums[l.Category][l.Path] = FileEntry{
 				SHA256: l.SHA256, Role: l.Role, RoleHMAC: l.RoleHMAC,
@@ -225,10 +236,23 @@ func ParseManifest(data []byte) (*Manifest, error) {
 			m.Checksums[c] = map[string]FileEntry{}
 		}
 	}
-	for _, files := range m.Checksums {
+	seen := map[string]string{}
+	for cat, files := range m.Checksums {
 		for p := range files {
-			if IsDerived(p) {
+			if IsDerived(repoRoot, p) {
 				delete(files, p)
+				continue
+			}
+			if other, dup := seen[p]; dup {
+				return nil, fmt.Errorf("two entries for %s (categories %s and %s)", p, other, cat)
+			}
+			seen[p] = cat
+		}
+	}
+	for cat, files := range m.Checksums {
+		for p := range files {
+			if want, ok := ClassifyPath(repoRoot, p); ok && want != cat {
+				return nil, fmt.Errorf("the entry for %s is in category %q, but a file there is in %q", p, cat, want)
 			}
 		}
 	}
@@ -251,9 +275,6 @@ func (m *Manifest) Marshal() ([]byte, error) {
 	var lines []line
 	for cat, files := range m.Checksums {
 		for p, e := range files {
-			if IsDerived(p) {
-				continue
-			}
 			lines = append(lines, line{Path: p, Category: cat, SHA256: e.SHA256, Role: e.Role,
 				RoleHMAC: e.RoleHMAC, AssertCount: e.AssertCount, Signatures: e.Signatures})
 		}

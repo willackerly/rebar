@@ -185,7 +185,7 @@ func side(root, rev string, h *blobHasher) (integrity.SyncSide, error) {
 		if err != nil {
 			return s, fmt.Errorf("reading the manifest at %s: %w", rev, err)
 		}
-		m, err := integrity.ParseManifest(data)
+		m, err := integrity.ParseManifest(root, data)
 		if err != nil {
 			return s, fmt.Errorf("the manifest at %s is unreadable: %w", shortRev(root, rev), err)
 		}
@@ -468,4 +468,3 @@ func reportVerify(root string) error {
 	fmt.Print(integrity.FormatResult(r))
 	return nil
 }
-

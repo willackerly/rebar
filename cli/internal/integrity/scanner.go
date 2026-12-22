@@ -55,7 +55,7 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
 			continue
 		}
-		if contracts.IsCompanion(base) || IsDerived(base) {
+		if contracts.IsCompanion(base) || IsDerived(repoRoot, path.Join(filepath.ToSlash(config.ContractsDirFor(repoRoot)), base)) {
 			continue
 		}
 		fullPath := filepath.Join(archDir, base)
@@ -171,7 +171,7 @@ func ClassifyPath(repoRoot, rel string) (category string, ok bool) {
 	contractsDir := strings.TrimSuffix(filepath.ToSlash(config.ContractsDirFor(repoRoot)), "/")
 	if dir == contractsDir {
 		prefix := config.ContractPrefixFor(repoRoot)
-		if !contracts.MatchName(base, prefix) || IsDerived(rel) || contracts.IsCompanion(base) {
+		if !contracts.MatchName(base, prefix) || IsDerived(repoRoot, rel) || contracts.IsCompanion(base) {
 			return "", false
 		}
 		switch base {

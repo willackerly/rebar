@@ -47,7 +47,7 @@ func runMigrateManifest(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("no manifest to migrate: %w", err)
 	}
-	m, err := integrity.ParseManifest(data)
+	m, err := integrity.ParseManifest(root, data)
 	if err != nil {
 		return fmt.Errorf("parsing the manifest: %w", err)
 	}
