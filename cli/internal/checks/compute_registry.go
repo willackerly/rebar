@@ -13,6 +13,7 @@ import (
 
 	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/contracts"
+	"github.com/willackerly/rebar/cli/internal/gitx"
 	"github.com/willackerly/rebar/cli/internal/sourcescan"
 )
 
@@ -59,8 +60,17 @@ func runComputeRegistry(ctx *Context, args []string) int {
 	w := ctx.Stdout
 	switch mode {
 	case "--check":
+		committed := config.RegistryCommitted(ctx.Root)
+		tracked := registryTracked(ctx.Root, r.contractsDir+"/CONTRACT-REGISTRY.md")
+		if !committed && tracked && insideGit(ctx.Root) {
+			fmt.Fprintf(w, "NOTE: registry_committed is false but %s/CONTRACT-REGISTRY.md is committed; checking it as committed. Stop committing it: rebar migrate-manifest (or set registry_committed = true)\n", r.contractsDir)
+		}
 		current, err := os.ReadFile(path)
 		if err != nil || !isRegular(path) {
+			if !committed && !tracked {
+				fmt.Fprintln(w, "OK: Registry is generated, not committed (registry_committed = false); no local copy to check.")
+				return 0
+			}
 			fmt.Fprintf(w, "FAIL: %s does not exist. Generate it: rebar run compute-registry\n", path)
 			return 1
 		}
@@ -68,6 +78,14 @@ func runComputeRegistry(ctx *Context, args []string) int {
 		r.generate(&fresh)
 		if registryBody(current) == registryBody(fresh.Bytes()) {
 			fmt.Fprintln(w, "OK: Registry is current.")
+			return 0
+		}
+		if !committed && !tracked {
+			// Not committed, so not part of the project: a local cache that
+			// any checkout or merge leaves behind. --check only reports it
+			// (it never writes); rebar check and rebar run compute-registry
+			// regenerate it.
+			fmt.Fprintln(w, "OK: Registry is generated, not committed (registry_committed = false); the local copy is out of date (rebar run compute-registry refreshes it).")
 			return 0
 		}
 		fmt.Fprintln(w, "STALE: Registry needs regeneration: rebar run compute-registry")
@@ -86,6 +104,40 @@ func runComputeRegistry(ctx *Context, args []string) int {
 		fmt.Fprintf(w, "Generated: %s\n", path)
 	}
 	return 0
+}
+
+// registryTracked reports whether the registry at rel (repo-relative) counts
+// as committed: git tracks it, or root is not in a git work tree at all
+// (nothing is "not committed" there, so the registry is checked as before
+// registry_committed existed).
+func registryTracked(root, rel string) bool {
+	if _, code := gitx.Run(root, nil, "rev-parse", "--is-inside-work-tree"); code != 0 {
+		return true
+	}
+	_, code := gitx.Run(root, nil, "ls-files", "--error-unmatch", "--", rel)
+	return code == 0
+}
+
+func insideGit(root string) bool {
+	_, code := gitx.Run(root, nil, "rev-parse", "--is-inside-work-tree")
+	return code == 0
+}
+
+// GenerateRegistryIfUncommitted writes the registry when the project does not
+// commit it (registry_committed = false and git does not track it), so the
+// checks and readers that follow see a current one. It reports whether it
+// wrote it.
+func GenerateRegistryIfUncommitted(ctx *Context) bool {
+	if config.RegistryCommitted(ctx.Root) {
+		return false
+	}
+	r := newRegistry(ctx)
+	if !isDirPath(r.archDir) || registryTracked(ctx.Root, r.contractsDir+"/CONTRACT-REGISTRY.md") {
+		return false
+	}
+	var out bytes.Buffer
+	r.generate(&out)
+	return os.WriteFile(r.archDir+"/CONTRACT-REGISTRY.md", out.Bytes(), 0o666) == nil
 }
 
 // errText is an error as the shell words it.

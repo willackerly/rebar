@@ -72,27 +72,58 @@ go_modules = 16         # exact: changes rarely, worth a deliberate edit
 
 Raise a floor occasionally (for example at release time), not in every PR.
 
-## What still conflicts
+## The manifest and the registry (v4.1)
 
-Changes that really overlap still conflict, as they should:
+Rebar v4.0 still conflicted on `integrity.json` whenever two branches re-signed
+the same protected file. Every contract change re-signed
+`CONTRACT-REGISTRY.md`, so in practice that was nearly every merge. v4.1
+removes the cause instead of adding a merge driver (drivers have to be
+installed in every clone, and forge merge buttons never run them):
 
-- two PRs editing the same contract's text, or the same protected file
-- two PRs adding entries that sort next to each other at the end of an
-  `integrity.json` category (the previous last entry gains a trailing comma)
-- two PRs adding contracts whose registry rows are adjacent
+- **The registry is derived, not protected.** It has no manifest entry.
+  `compute-registry --check`, run by `rebar verify` and `rebar check`, checks
+  it against the contracts. By default it isn't committed either
+  (`registry_committed = false`): it's gitignored and generated where it's
+  read. Set `registry_committed = true` to keep it browsable on the forge.
+- **The manifest is one line per entry** (schema 2.0), sorted by path, with a
+  blank line between entries and no timestamps. Plain git, and so the merge
+  button, merges most branches that change different files (the lists below).
+- **`rebar sync <branch>`** settles what plain git can't. It keeps the entry
+  whose hash matches the merged file. It re-signs a file only when git
+  cleanly merged two versions that each side had signed, and names it in an
+  `Integrity-resigned:` line of the commit. Anything else (an unsigned
+  change, a content conflict, a protected file no side signed) is listed for
+  a person and not signed.
 
-To resolve an `integrity.json` conflict, take either side and finish the
-merge or rebase. Then run `rebar verify`: the side you dropped leaves entries
-that no longer match (`MODIFIED`) or name deleted files (`Missing … deleted by
-an earlier commit`), and verify prints the commands that fix them:
+## What merges, what still conflicts
+
+Measured with plain `git merge`, no driver. These merge:
+
+- two branches changing different protected files, neighbouring entries
+  included;
+- two branches adding protected files whose entries sort into different gaps;
+- a change to a file and an entry added right after it.
+
+These conflict in `integrity.json`:
+
+- two branches changing the same protected file (one line, plus the file's
+  own text if the edits overlap);
+- two branches adding entries in the same gap (for example, both after the
+  last entry, or two new tests that sort next to each other);
+- an entry added right before an entry the other branch changed;
+- a deletion next to an entry the other branch changed (in some cases,
+  depending on which neighbour; plan for it);
+- and, if the registry is committed, two branches adding contracts whose
+  registry rows are adjacent.
+
+Merge or rebase with `rebar sync <target>` (or `rebar sync <target> --rebase`)
+and it settles the manifest. Without it, take either side of
+`integrity.json`, finish, then run `rebar verify` and the commands it prints:
 `rebar commit -m "…" <paths>` re-signs named files whose committed content
 changed, and `rebar commit --prune-missing -m "…"` drops the entries of
-renamed or superseded files. Both go through the pre-commit checks and
-ratchets and list each path in the commit message. A contract or test the
-merge deleted outright keeps counting toward the floors; verify says so, and
-dropping its entry takes `--allow-floor-drop`, which names the lowered floors
-in the commit message. Don't hand-merge hashes. The same applies
-after a squash merge, or any commit made with plain `git commit`; see
+renamed or superseded files. A contract or test the merge deleted outright
+keeps counting toward the floors; dropping its entry takes
+`--allow-floor-drop`. Don't hand-merge hashes. See
 [TROUBLESHOOTING.md](../TROUBLESHOOTING.md#-integrity-manifest-rebarintegrityjson).
 
 ## Adopting in an existing repo
@@ -114,8 +145,15 @@ matters for a busy repo. In short:
    CI ([SETUP.md § Run rebar in CI](../SETUP.md#run-rebar-in-ci)) so no
    older CLI rewrites them again.
 5. Remove `.rebar/integrity.json merge=ours` from `.gitattributes`. It needs
-   a local `merge.ours.driver` setting to do anything, and it never applies
-   to PR merges on GitHub.
+   a local `merge.ours.driver` setting to do anything, it never applies to
+   PR merges on GitHub, and taking our side drops entries the other branch
+   added.
+6. v4.1: run `rebar migrate-manifest` in that PR (schema 2.0, registry no
+   longer committed) and bring other branches up to date with
+   `rebar sync <main>`. See UPGRADING.md § Upgrading from v4.0 to v4.1.
 
-Regression test: `scripts/tests/merge-friendly.test.sh`, and
-`TestBranchesTouchingDifferentFilesMergeCleanly` in `cli/internal/integrity`.
+Regression tests: `scripts/tests/merge-friendly.test.sh`,
+`scripts/tests/merge-friendly-manifest.test.sh`, and in `cli/internal/integrity`
+`TestBranchesTouchingDifferentFilesMergeCleanly`,
+`TestNeighbouringEntriesMergeSameEntryConflictsOnOneLine` and
+`TestResolveSyncClasses`.

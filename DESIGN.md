@@ -378,8 +378,9 @@ The `rebar` CLI ensures agents cannot accidentally bypass methodology:
 - **`rebar agent start/finish`** wraps agent execution in a sealed envelope:
   worktree isolation, role-based file permissions, integrity snapshots.
 - **`rebar verify`** detects any modification to protected files (enforcement
-  scripts, contracts, tests) outside the CLI workflow — via SHA-256 hashes
-  and role-keyed HMACs.
+  scripts, contracts, tests) outside the CLI workflow — via SHA-256 hashes,
+  backed by review of `.rebar/integrity.json` diffs. (The role-keyed HMACs
+  use a per-clone salt and detect nothing on their own.)
 - **`rebar sign` / `rebar verify --signatures`** provide optional Ed25519
   digital signatures for authenticity — proving *who* attested to each state.
 

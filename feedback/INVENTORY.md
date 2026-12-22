@@ -32,6 +32,9 @@ section below._
 | Item | Decision | Source |
 |------|----------|--------|
 | ~~Flip `registry_impl_counts` default to `false`~~ | **Done in v3.1.0-rc.1** | `feedback/2026-11-14-busy-repo-merge-conflicts.md` Q1 |
+| Manifest schema 2.0, derived registry, `rebar sync`; untracked fails `--strict`; init stops re-signing | **Decided 2026-12-22; implemented on `feat/merge-friendly-manifest`** (v4.1.0; v4.1.0-rc.1 first) | `feedback/2026-12-22-merge-friendly-manifest-and-sync.md` |
+| ~~Per-entry git merge driver for `integrity.json`~~ | **Shelved 2026-12-22** (branch `feat/integrity-merge-driver` kept); 2026-11-14 Q3 stands | `feedback/2026-12-22-integrity-merge-driver.md` |
+| Integrity in commit trailers (no manifest) | **Design note only**, a future major | `feedback/2026-12-22-integrity-in-commit-trailers.md` |
 
 ### 2026-08-02 window — all five implemented same-day
 

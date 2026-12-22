@@ -53,6 +53,8 @@ rebar check                         # Run steward + CI checks
 rebar commit [files]                # Enforced commit — no --no-verify, integrity updated
 rebar push                          # Pre-push checks, then push
 rebar diff                          # Show what changed since last verified state
+rebar sync <branch> [--rebase]      # Merge/rebase, settle the manifest, re-sign only what both sides signed
+rebar migrate-manifest              # One-time move to schema 2.0 + uncommitted registry
 
 rebar ask <agent> "<question>"      # Query an agent (read-only)
 rebar ask -w <agent> "<question>"   # Query with write access
@@ -106,47 +108,51 @@ freely. The integrity system protects the *methodology*, not the product.
 
 ### Manifest Structure
 
-```json
-{
-  "schema_version": "1.0",
-  "generated_at": "2026-03-27T14:00:00Z",
-  "generated_by": "rebar init",
-  "repo_id": "a1b2c3d4-...",
-  "repo_salt": "hex-encoded-random-256-bit",
-  "checksums": {
-    "enforcement": {
-      "rebar run steward": {
-        "sha256": "abcdef...",
-        "role": "steward",
-        "role_hmac": "123456...",
-        "modified_at": "2026-03-27T14:00:00Z"
-      }
-    },
-    "contracts": {
-      "architecture/CONTRACT-S1-AUTH.2.1.md": {
-        "sha256": "abcdef...",
-        "role": "architect",
-        "role_hmac": "789abc...",
-        "modified_at": "2026-03-27T13:00:00Z"
-      }
-    },
-    "tests": {
-      "tests/auth.test.ts": {
-        "sha256": "abcdef...",
-        "role": "tester",
-        "role_hmac": "def012...",
-        "assertion_count": 47,
-        "modified_at": "2026-03-27T12:00:00Z"
-      }
-    }
-  }
-}
+Schema 2.0 (since rebar v4.1): one JSON object per line. A header line, then one line
+per protected file, sorted by path, with a blank line between lines:
+
+```
+{"schema_version":"2.0","repo_id":"a1b2c3d4-...","generated_at":"2026-03-27T14:00:00Z","generated_by":"rebar init"}
+
+{"path":"architecture/CONTRACT-S1-AUTH.2.1.md","category":"contracts","sha256":"abcdef...","role":"architect","role_hmac":"789abc..."}
+
+{"path":"scripts/pre-commit.sh","category":"enforcement","sha256":"abcdef...","role":"steward","role_hmac":"123456..."}
+
+{"path":"tests/auth.test.ts","category":"tests","sha256":"abcdef...","role":"tester","role_hmac":"def012...","assertion_count":47}
 ```
 
-`generated_at` and `generated_by` record when and how the manifest was
-created. They are written once by `rebar init` and never restamped, so commits
-on different branches change only the entries of the files they touch and
-merge cleanly. See `practices/busy-repos.md`.
+The layout is what lets plain git merge it, forge merge buttons included. A
+commit changes only the lines of the files it signs, and the blank line
+between entries keeps most neighbouring edits apart. Measured with plain
+`git merge` (no driver; scripts/tests/merge-friendly-manifest.test.sh and the
+review probes):
+
+| Branch A | Branch B | Plain git |
+|---|---|---|
+| changes file X | changes file Y (any other entry, adjacent included) | merges |
+| adds an entry in one gap | adds one in another gap | merges |
+| changes X | adds an entry right **after** X | merges |
+| adds a test or contract | changes a contract | merges |
+| changes X | changes X | **conflicts** (one line) |
+| adds an entry | adds one in the **same** gap (both appending at the end, say) | **conflicts** |
+| changes X | adds an entry right **before** X | **conflicts** |
+| deletes X | changes the entry next to X | **conflicts** in some cases (it depends on which neighbour; plan for it) |
+
+`rebar sync <branch>` settles each conflicting case (see `rebar sync --help`).
+The header is written once by `rebar init`. Entries carry no timestamp, and
+the ratchet floors are derived from the entries. The file is a stream of JSON
+values, so read it with `jq -s . .rebar/integrity.json`, not a
+single-document parser.
+
+Schema 1.0 (rebar v4.0.x) was one indented document with a `modified_at` per
+entry. v4.1 reads it, and writes 2.0 whenever it saves the manifest. v4.0.x
+CLIs cannot read 2.0.
+`rebar migrate-manifest` does the move in one commit. See
+`practices/busy-repos.md` and `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`.
+
+The contract registry (`CONTRACT-REGISTRY.md`) has no entry. It is derived
+from the contracts, and `compute-registry --check` (run by `rebar verify` and
+`rebar check`) checks it instead.
 
 ### Role Salts
 
@@ -168,14 +174,25 @@ file_hash = SHA256(file_contents)
 role_hmac = HMAC-SHA256(role_salt, file_hash)
 ```
 
-The `role_hmac` in the manifest proves the file was last written through a
-`rebar` command operating under that role. If someone edits the file directly
-(bypassing the CLI), the `role_hmac` won't match — they don't know the salt.
+**What `role_hmac` does not do.** It does not detect edits, and it proves
+nothing to anyone but the clone that wrote it. `repo_salt` lives in
+`.rebar/salt`, which is gitignored: every clone, CI runner and machine has its
+own salt (`rebar init` creates one). So an entry written in one clone has a
+`role_hmac` no other clone can check, and an edit made anywhere with plain git
+is caught by the sha256, not the HMAC. `rebar verify` never fails on an HMAC
+mismatch alone; with a salt, it only words a hash mismatch as "MODIFIED
+outside rebar CLI" instead of "MODIFIED (hash mismatch)". Treat `role_hmac`
+as decorative.
 
-**Storage:** `repo_salt` lives in `.rebar/salt` (gitignored). When cloning,
-`rebar init` generates a new salt and re-signs everything. The salt is
-per-machine, not per-repo — it proves "went through the CLI on this machine,"
-not "came from a specific origin."
+**The defence is the sha256 plus review.** An entry records the hash of the
+committed content. Any change to a protected file outside `rebar commit`
+leaves the entry stale, and `rebar verify --strict` (in CI and `rebar push`)
+fails until someone signs it. Whoever signs it changes a line of
+`.rebar/integrity.json` in the same commit, so the protection is a reviewer
+reading the manifest diff (and the `Integrity-*:` lines of the commit
+message) next to the file diff. Anyone with write access can still run
+`rebar commit` on a bad edit: the manifest makes that visible, it does not
+prevent it. For "who approved this", use signatures (section 5).
 
 ### Ratchets
 
@@ -324,7 +341,8 @@ rebar push                  # Replaces `git push`
 5. Commits (including the updated integrity manifest)
 
 There is no `--no-verify` flag. The only bypass is `git commit` directly,
-which is detectable via `rebar verify` (hashes won't have valid role HMACs).
+which `rebar verify` detects: the committed file no longer matches its
+entry's sha256.
 
 **Refreshing entries.** Named files git has nothing to stage for are
 re-signed: their content is already committed (it arrived by a merge, rebase
@@ -340,7 +358,9 @@ loses its entry, and `--prune-missing` drops every such stale entry; pruning
 an entry that still counts toward a floor (see Ratchets) takes
 `--allow-floor-drop`. The commit message lists each entry the commit changed
 without the file changing in it (`Integrity-added: <path>`,
-`Integrity-refreshed: <path>`, `Integrity-pruned: <path>`), so a commit that
+`Integrity-refreshed: <path>`, `Integrity-pruned: <path>`; a file `rebar
+sync` re-signs because git merged it cleanly from two signed versions gets
+`Integrity-resigned: <path>`), so a commit that
 changes only the manifest says which entries it rewrote; entries of files the
 commit stages, deletions included, get no line, as the diff shows them. A
 path with a control character is written as a quoted string, so a file name
@@ -369,15 +389,16 @@ through `rebar commit`. What it removes is the need to touch the file to do so.
 > ```
 > Layer 0: File contents          "what is the data?"
 > Layer 1: SHA-256 hashes         "has it changed?"        ← integrity
-> Layer 2: Role HMACs             "did it go through CLI?" ← provenance
+> Layer 2: Role HMACs             per-clone, decorative    (detects nothing; see Role Salts)
 > Layer 3: Digital signatures     "who attests to this?"   ← authenticity
 > ```
 
 ### 5.1 Purpose
 
-The hash system answers: "this file went through the REBAR CLI under role X."
-It does NOT answer: "who was sitting at the keyboard" or "which CI system
-ran this check." Digital signatures close that gap.
+The hash system answers: "this file is what the last signed commit
+recorded, and that commit's manifest diff shows who changed the entry." It
+does NOT answer: "who was sitting at the keyboard" or "which CI system ran
+this check." Digital signatures close that gap.
 
 Use cases that require signatures:
 
@@ -651,7 +672,7 @@ pull will see the warning.
 │                    WHAT EACH LAYER PROVES                    │
 ├───────────────┬─────────────────────────────────────────────┤
 │ SHA-256 hash  │ File has not been modified since last check │
-│ Role HMAC     │ Modification went through rebar CLI         │
+│ Role HMAC     │ Nothing outside the clone that wrote it     │
 │ Ed25519 sig   │ A specific identity attests to this state   │
 │ Policy check  │ Required identities have all signed         │
 ├───────────────┼─────────────────────────────────────────────┤
@@ -667,7 +688,8 @@ pull will see the warning.
 **Adoption is incremental:**
 
 1. `rebar verify` — hashes only (zero setup beyond `rebar init`)
-2. `rebar verify` with role HMACs — automatic once CLI is used
+2. Review of `.rebar/integrity.json` diffs in every PR (what makes the
+   hashes a defence: see Role Salts)
 3. `rebar verify --signatures` — requires `rebar key init` per identity
 4. `rebar verify --signatures --require-roles` — requires policy file
 

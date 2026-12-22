@@ -47,7 +47,7 @@ rebar verify --signatures                  # Verify signatures
 ```
 Layer 0: File contents          "what is the data?"
 Layer 1: SHA-256 hashes         "has it changed?"        ← rebar verify
-Layer 2: Role HMACs             "did it go through CLI?" ← rebar commit
+Layer 2: Role HMACs             per-clone salt; detects nothing (docs/REBAR-CLI-INTEGRITY.md § Role Salts)
 Layer 3: Digital signatures     "who attests to this?"   ← rebar sign
 Layer 4: Policy enforcement     "do required roles agree?"← rebar verify --signatures
 ```

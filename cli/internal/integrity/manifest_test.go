@@ -61,7 +61,7 @@ func TestSaveDropsLegacyRatchetCurrent(t *testing.T) {
 	if strings.Contains(string(data), `"current"`) {
 		t.Fatalf("legacy ratchet current still written:\n%s", data)
 	}
-	if !strings.Contains(string(data), `"min": 7`) {
+	if !strings.Contains(string(data), `"min":7`) {
 		t.Fatalf("legacy ratchet floor lost:\n%s", data)
 	}
 }
@@ -141,7 +141,7 @@ func TestBranchesTouchingDifferentFilesMergeCleanly(t *testing.T) {
 		}
 		m.Checksums[CategoryTests][path] = FileEntry{
 			SHA256: sha, Role: "tester", RoleHMAC: sha + "-hmac",
-			ModifiedAt: time.Now().UTC(), AssertCount: intPtr(asserts),
+			AssertCount: intPtr(asserts),
 		}
 		if err := m.Save(rebarDir); err != nil {
 			t.Fatal(err)
@@ -197,5 +197,189 @@ func TestBranchesTouchingDifferentFilesMergeCleanly(t *testing.T) {
 	}
 	if got := DerivedFloors(merged, nil)["total_assertions"]; got != 4+6+2+1 {
 		t.Fatalf("merged total_assertions floor = %d, want 13", got)
+	}
+}
+
+const v1Manifest = `{
+  "schema_version": "1.0",
+  "generated_at": "2026-01-02T03:04:05Z",
+  "generated_by": "rebar init",
+  "repo_id": "repo",
+  "checksums": {
+    "contracts": {
+      "architecture/CONTRACT-A.1.0.md": {"sha256": "aa", "role": "architect", "role_hmac": "ha", "modified_at": "2026-02-03T04:05:06Z"},
+      "architecture/CONTRACT-REGISTRY.md": {"sha256": "rr", "role": "architect", "role_hmac": "hr", "modified_at": "2026-02-03T04:05:06Z"}
+    },
+    "tests": {
+      "tests/test_a.py": {"sha256": "tt", "role": "tester", "role_hmac": "ht", "modified_at": "2026-02-03T04:05:06Z", "assertion_count": 3}
+    },
+    "enforcement": {}
+  }
+}
+`
+
+func TestV1ManifestConvertsToOneLinePerEntry(t *testing.T) {
+	m, err := ParseManifest(t.TempDir(), []byte(v1Manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Checksums[CategoryContracts]["architecture/CONTRACT-REGISTRY.md"]; ok {
+		t.Fatal("the registry's entry survived the read: it is derived, not protected")
+	}
+	data, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"schema_version":"2.0","repo_id":"repo","generated_at":"2026-01-02T03:04:05Z","generated_by":"rebar init"}
+
+{"path":"architecture/CONTRACT-A.1.0.md","category":"contracts","sha256":"aa","role":"architect","role_hmac":"ha"}
+
+{"path":"tests/test_a.py","category":"tests","sha256":"tt","role":"tester","role_hmac":"ht","assertion_count":3}
+`
+	if string(data) != want {
+		t.Fatalf("schema 2.0 layout:\n%s\nwant:\n%s", data, want)
+	}
+	again, err := ParseManifest(t.TempDir(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data2, _ := again.Marshal()
+	if string(data2) != string(data) {
+		t.Fatalf("round trip changed the bytes:\n%s", data2)
+	}
+}
+
+func TestParseManifestRejectsConflictsAndDuplicates(t *testing.T) {
+	conflicted := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n\n" +
+		"<<<<<<< ours\n{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n=======\n" +
+		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"2\",\"role\":\"t\",\"role_hmac\":\"\"}\n>>>>>>> theirs\n"
+	if _, err := ParseManifest(t.TempDir(), []byte(conflicted)); err != ErrConflictMarkers {
+		t.Fatalf("conflict markers: err = %v", err)
+	}
+	dup := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n\n" +
+		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n\n" +
+		"{\"path\":\"a\",\"category\":\"tests\",\"sha256\":\"2\",\"role\":\"t\",\"role_hmac\":\"\"}\n"
+	if _, err := ParseManifest(t.TempDir(), []byte(dup)); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Fatalf("duplicate entries: err = %v", err)
+	}
+	if _, err := ParseManifest(t.TempDir(), []byte(`{"schema_version":"3.0"}`)); err == nil {
+		t.Fatal("unknown schema accepted")
+	}
+}
+
+// The same path in two categories, and an entry in a category its location
+// does not give it, make a manifest unreadable; only the registry in the
+// contracts dir is derived (dropped).
+func TestParseManifestCategories(t *testing.T) {
+	hdr := "{\"schema_version\":\"2.0\",\"repo_id\":\"r\",\"generated_at\":\"2026-01-02T03:04:05Z\",\"generated_by\":\"rebar init\"}\n"
+	entry := func(p, cat string) string {
+		return "\n{\"path\":\"" + p + "\",\"category\":\"" + cat + "\",\"sha256\":\"1\",\"role\":\"t\",\"role_hmac\":\"\"}\n"
+	}
+	root := t.TempDir()
+
+	twoCats := hdr + entry("tests/test_a.py", "contracts") + entry("tests/test_a.py", "tests")
+	if _, err := ParseManifest(root, []byte(twoCats)); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Errorf("same path in two categories: err = %v", err)
+	}
+	v1 := `{"schema_version":"1.0","repo_id":"r","generated_at":"2026-01-02T03:04:05Z","generated_by":"x","checksums":{` +
+		`"tests":{"tests/test_a.py":{"sha256":"1","role":"t","role_hmac":""}},` +
+		`"contracts":{"tests/test_a.py":{"sha256":"1","role":"t","role_hmac":""}}}}`
+	if _, err := ParseManifest(root, []byte(v1)); err == nil || !strings.Contains(err.Error(), "two entries") {
+		t.Errorf("schema 1.0, same path in two categories: err = %v", err)
+	}
+	moved := hdr + entry("architecture/CONTRACT-A.1.0.md", "tests")
+	if _, err := ParseManifest(root, []byte(moved)); err == nil || !strings.Contains(err.Error(), "category") {
+		t.Errorf("a contract's entry in tests: err = %v", err)
+	}
+	// A path no rule classifies (config changed, say) is left to verify.
+	if _, err := ParseManifest(root, []byte(hdr+entry("docs/notes.md", "contracts"))); err != nil {
+		t.Errorf("unclassified path: err = %v", err)
+	}
+
+	m, err := ParseManifest(root, []byte(hdr+entry("architecture/CONTRACT-REGISTRY.md", "contracts")+entry("scripts/CONTRACT-REGISTRY.md", "enforcement")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Checksums[CategoryContracts]["architecture/CONTRACT-REGISTRY.md"]; ok {
+		t.Error("the registry in the contracts dir was not dropped")
+	}
+	if _, ok := m.Checksums[CategoryEnforcement]["scripts/CONTRACT-REGISTRY.md"]; !ok {
+		t.Error("a file named CONTRACT-REGISTRY.md outside the contracts dir was dropped")
+	}
+	if IsDerived(root, "docs/CONTRACT-REGISTRY.md") || !IsDerived(root, "architecture/CONTRACT-REGISTRY.md") {
+		t.Error("IsDerived: only <contracts_dir>/CONTRACT-REGISTRY.md is derived")
+	}
+}
+
+// Branches that change neighbouring entries merge with plain git (no merge
+// driver, as a forge merge button merges); branches that change the same
+// entry conflict on that one line.
+func TestNeighbouringEntriesMergeSameEntryConflictsOnOneLine(t *testing.T) {
+	repo := testutil.InitRepo(t)
+	rebarDir := filepath.Join(repo, ".rebar")
+	if err := os.MkdirAll(rebarDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	set := func(path, sha string) {
+		m, err := LoadManifest(rebarDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Checksums[CategoryContracts][path] = FileEntry{SHA256: sha, Role: "architect", RoleHMAC: sha + "-hmac"}
+		if err := m.Save(rebarDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := NewManifest("repo")
+	for _, p := range []string{"c/A.md", "c/B.md", "c/C.md"} {
+		base.Checksums[CategoryContracts][p] = FileEntry{SHA256: p, Role: "architect"}
+	}
+	if err := base.Save(rebarDir); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo, "add", ".")
+	testutil.Git(t, repo, "commit", "-q", "-m", "base")
+
+	testutil.Git(t, repo, "checkout", "-q", "-b", "x")
+	set("c/A.md", "a2")
+	set("c/AA.md", "aa1") // a new entry right after A, in the A|B gap
+	testutil.Git(t, repo, "add", ".")
+	testutil.Git(t, repo, "commit", "-q", "-m", "x")
+
+	testutil.Git(t, repo, "checkout", "-q", "-b", "y", "main")
+	set("c/B.md", "b2") // the neighbour of A and of AA
+	set("c/BB.md", "bb1")
+	testutil.Git(t, repo, "add", ".")
+	testutil.Git(t, repo, "commit", "-q", "-m", "y")
+
+	if out, err := testutil.TryGit(repo, "merge", "--no-edit", "x"); err != nil {
+		t.Fatalf("neighbouring entries conflicted under plain git: %s", out)
+	}
+	m, err := LoadManifest(rebarDir)
+	if err != nil {
+		t.Fatalf("merged manifest does not parse: %v", err)
+	}
+	got := m.Checksums[CategoryContracts]
+	if got["c/A.md"].SHA256 != "a2" || got["c/B.md"].SHA256 != "b2" || got["c/AA.md"].SHA256 != "aa1" || got["c/BB.md"].SHA256 != "bb1" {
+		t.Fatalf("merge lost an update: %+v", got)
+	}
+
+	testutil.Git(t, repo, "checkout", "-q", "-b", "w", "main")
+	set("c/A.md", "a4")
+	testutil.Git(t, repo, "commit", "-q", "-am", "w")
+	testutil.Git(t, repo, "checkout", "-q", "-b", "z", "main")
+	set("c/A.md", "a3")
+	testutil.Git(t, repo, "commit", "-q", "-am", "z")
+	out, err := testutil.TryGit(repo, "merge", "--no-edit", "w")
+	if err == nil {
+		t.Fatal("two edits of the same entry merged")
+	}
+	if !strings.Contains(out, "CONFLICT (content): Merge conflict in .rebar/integrity.json") {
+		t.Fatalf("merge output: %s", out)
+	}
+	data, _ := os.ReadFile(ManifestPath(rebarDir))
+	conflict := strings.SplitN(strings.SplitN(string(data), "<<<<<<<", 2)[1], ">>>>>>>", 2)[0]
+	if n := strings.Count(conflict, `"path":`); n != 2 {
+		t.Fatalf("the conflict holds %d entry lines, want 2 (one per side):\n%s", n, data)
 	}
 }

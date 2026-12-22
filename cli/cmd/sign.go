@@ -42,7 +42,7 @@ func runSign(cmd *cobra.Command, args []string) error {
 	// Load manifest
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
 	if err != nil {
-		return fmt.Errorf("no manifest — run 'rebar init' first")
+		return manifestError(err)
 	}
 
 	// Load repo ID

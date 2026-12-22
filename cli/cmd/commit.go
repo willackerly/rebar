@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/willackerly/rebar/cli/internal/gitx"
@@ -19,6 +18,20 @@ var commitMessage string
 var commitRole string
 var commitPruneMissing bool
 var commitAllowFloorDrop bool
+
+// Set by rebar sync before it calls runCommit (not flags):
+//   - commitSignOnly, when non-nil, is every protected path the commit may
+//     sign or keep, with the sha256 sync approved for it; any other staged
+//     or named protected file, or one whose bytes no longer hash to the
+//     approved sha256 (a pre-commit hook rewrote it, say), makes the commit
+//     fail instead of being signed (fail-closed);
+//   - commitResigned are the files sync re-signs because git merged them
+//     cleanly from two signed versions; each gets an Integrity-resigned:
+//     trailer so the re-sign is visible in history.
+var (
+	commitSignOnly map[string]string
+	commitResigned []string
+)
 
 var commitCmd = &cobra.Command{
 	Use:   "commit [files...]",
@@ -78,6 +91,9 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 2. Load or create manifest
 	manifest, err := integrity.LoadManifest(cfg.RebarDir)
+	if err != nil && !manifestMissing(err) {
+		return manifestError(err)
+	}
 	if err != nil {
 		// No manifest yet — that's OK, we'll create one
 		repoID := ""
@@ -214,9 +230,8 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			role = integrity.DefaultRoleForCategory(cat)
 		}
 		entry := integrity.FileEntry{
-			SHA256:     hash,
-			Role:       role,
-			ModifiedAt: time.Now().UTC(),
+			SHA256: hash,
+			Role:   role,
 		}
 		if salt != nil {
 			roleSalt := integrity.ComputeRoleSalt(salt, role)
@@ -236,7 +251,31 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		manifest.Checksums[cat][file] = entry
 	}
 
+	if commitSignOnly != nil {
+		var refused, rewritten []string
+		for _, file := range append(append([]string{}, staged...), toSign...) {
+			if _, isProtected := protectedSet[file]; !isProtected {
+				continue
+			}
+			approved, ok := commitSignOnly[file]
+			if !ok {
+				refused = append(refused, file)
+				continue
+			}
+			if sha, err := integrity.HashFile(filepath.Join(cfg.RepoRoot, file)); err != nil || sha != approved {
+				rewritten = append(rewritten, file)
+			}
+		}
+		if len(refused) > 0 {
+			return fmt.Errorf("refusing to sign %s: rebar sync did not approve it (no side signed this content)", strings.Join(uniqueSorted(refused), ", "))
+		}
+		if len(rewritten) > 0 {
+			return fmt.Errorf("refusing to sign %s: the file no longer has the content rebar sync approved (changed after the merge, e.g. by a pre-commit hook)", strings.Join(uniqueSorted(rewritten), ", "))
+		}
+	}
+
 	updated := 0
+	changedEntry := map[string]bool{}
 	for _, file := range staged {
 		cat, isProtected := protectedSet[file]
 		if !isProtected {
@@ -247,7 +286,17 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warning: could not hash %s: %v\n", file, err)
 			continue
 		}
+		if old, ok := manifest.Checksums[cat][file]; ok && sameSignature(old, entry, false) {
+			// The entry already records this content (e.g. a merge took it
+			// from the side that changed the file): keep it, so committing
+			// a merge rewrites no line it need not. The role HMAC is not
+			// compared: it is keyed by each clone's own salt, so another
+			// clone's entry never matches ours, and rewriting it would
+			// change the line on every clone that commits the merge.
+			continue
+		}
 		put(cat, file, entry)
+		changedEntry[file] = true
 		updated++
 	}
 
@@ -260,14 +309,14 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		old, ok := manifest.Checksums[cat][file]
-		if ok && old.SHA256 == entry.SHA256 && old.Role == entry.Role &&
-			(salt == nil || old.RoleHMAC == entry.RoleHMAC) {
+		if ok && sameSignature(old, entry, salt != nil) {
 			// Already current: leave the entry (and its modified_at) alone,
 			// so a refresh never rewrites lines other branches also touch.
 			current = append(current, file)
 			continue
 		}
 		put(cat, file, entry)
+		changedEntry[file] = true
 		if ok {
 			refreshed = append(refreshed, file)
 		} else {
@@ -321,7 +370,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 7. Commit. Re-signed and pruned entries are named in the message, so
 	// a manifest-only commit says what it changed and why in `git log`.
-	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered))
+	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered, resignedHere(changedEntry)...))
 	gitCommit.Stdout = os.Stdout
 	gitCommit.Stderr = os.Stderr
 	if err := gitCommit.Run(); err != nil {
@@ -358,9 +407,22 @@ func runCommit(cmd *cobra.Command, args []string) error {
 // line: the commit's diff shows them. A path with a control character is
 // written as a quoted Go string, so a newline in a file name cannot forge a
 // trailer.
-func integrityMessage(msg string, added, refreshed, pruned, lowered []string) string {
-	if len(added)+len(refreshed)+len(pruned)+len(lowered) == 0 {
+func integrityMessage(msg string, added, refreshed, pruned, lowered []string, resigned ...string) string {
+	if len(added)+len(refreshed)+len(pruned)+len(lowered)+len(resigned) == 0 {
 		return msg
+	}
+	if len(resigned) > 0 {
+		isResigned := map[string]bool{}
+		for _, p := range resigned {
+			isResigned[p] = true
+		}
+		var rest []string
+		for _, p := range refreshed {
+			if !isResigned[p] {
+				rest = append(rest, p)
+			}
+		}
+		refreshed = rest
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(msg, "\n"))
@@ -368,7 +430,7 @@ func integrityMessage(msg string, added, refreshed, pruned, lowered []string) st
 	for _, group := range []struct {
 		key   string
 		paths []string
-	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-pruned", pruned}} {
+	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-resigned", resigned}, {"Integrity-pruned", pruned}} {
 		for _, p := range group.paths {
 			b.WriteString(group.key + ": " + trailerPath(p) + "\n")
 		}
@@ -399,6 +461,19 @@ func loweredFloors(before, after map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// sameSignature reports whether old already records what fresh does: the
+// same content, role and assertion count, and (when this clone has a salt)
+// the same role HMAC.
+func sameSignature(old, fresh integrity.FileEntry, checkHMAC bool) bool {
+	if old.SHA256 != fresh.SHA256 || old.Role != fresh.Role || (checkHMAC && old.RoleHMAC != fresh.RoleHMAC) {
+		return false
+	}
+	if (old.AssertCount == nil) != (fresh.AssertCount == nil) {
+		return false
+	}
+	return old.AssertCount == nil || *old.AssertCount == *fresh.AssertCount
 }
 
 func plural(n int, one, many string) string {
@@ -538,4 +613,17 @@ func pruneStagedDeletions(manifest *integrity.Manifest, repoRoot string) int {
 		}
 	}
 	return pruned
+}
+
+// resignedHere returns the files sync asked to name as re-signed whose entry
+// this commit actually changed: a trailer never names a file the commit did
+// not re-sign.
+func resignedHere(changedEntry map[string]bool) []string {
+	var out []string
+	for _, p := range commitResigned {
+		if changedEntry[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }

@@ -58,7 +58,6 @@ drifted_repo() {
     for c in A B OLD; do printf '# %s\n' "$c" > "architecture/CONTRACT-$c.1.0.md"; done
     printf 'def test_x():\n    assert True\n' > tests/test_example.py
     "$REBAR" init >/dev/null 2>&1 || exit 1
-    rm -f scripts/ci-check.sh
     g add -A && g commit -q -m base || exit 1
 
     g checkout -q -b feature

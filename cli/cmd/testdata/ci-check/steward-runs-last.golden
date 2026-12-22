@@ -20,6 +20,7 @@ Checked 2 docs with currency markers (freshness:/last-synced:), 0 stale (>14 day
 7 .md file(s) carry no currency marker at all — unchecked, not verified.
 
 ━━━ Registry Consistency ━━━
+NOTE: registry_committed is false but architecture/CONTRACT-REGISTRY.md is committed; checking it as committed. Stop committing it: rebar migrate-manifest (or set registry_committed = true)
 STALE: Registry needs regeneration: rebar run compute-registry
 
 ━━━ JTBD Presence ━━━

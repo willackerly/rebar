@@ -317,11 +317,38 @@ the commit message. [contract-supersession.md](practices/contract-supersession.m
 keeps old versions on disk, marked `SUPERSEDED BY:`, rather than deleting
 them.
 
-### "`.rebar/integrity.json` conflicts during a rebase"
-Take either side (`git checkout --theirs .rebar/integrity.json` or
-`--ours`), `git add` it and continue the rebase. When the rebase is done, run
-`rebar verify` and apply the fixes it prints (above). Don't merge hashes by
-hand. See [busy-repos.md](practices/busy-repos.md#what-still-conflicts).
+### "`.rebar/integrity.json` conflicts during a merge or rebase"
+**Rebar v4.1 (schema 2.0):** only real overlaps conflict. Either both branches
+changed the same protected file, or both added entries in the same gap. Abort
+(`git merge --abort` / `git rebase --abort`) and let rebar settle it:
+
+```bash
+rebar sync main            # merge; or: rebar sync main --rebase
+```
+
+`rebar sync` keeps the entry whose hash matches each merged file. It re-signs
+a file only when git merged two versions that each side had signed. It lists
+anything else (an edit made without `rebar commit`, a content conflict) and
+signs none of it. Review those files, then `rebar commit` them.
+
+**v4.0.x manifest (schema 1.0), or without sync:** take either side
+(`git checkout --theirs .rebar/integrity.json` or `--ours`), `git add` it and
+continue. When you're done, run `rebar verify` and apply the fixes it prints
+(above): re-sign MODIFIED files, and track files it lists as Untracked
+(taking one side drops entries the other side added). Don't merge hashes by
+hand. See [busy-repos.md](practices/busy-repos.md#what-merges-what-still-conflicts).
+
+### "no integrity manifest found — run 'rebar init' first" / "parsing manifest: invalid character '{' after top-level value"
+Don't run `rebar init`: the manifest exists, and v4.0.x `rebar init` re-signs
+every protected file. A v4.0.x CLI is reading a schema 2.0 manifest (one JSON object per line).
+Upgrade that machine or CI image to v4.1 (v4.1 writes schema 2.0, which v4.0.x cannot read: every clone and pinned CI image must upgrade together).
+
+If a v4.0.x `rebar commit` already ran there, it did not fail: it replaced
+the manifest with entries for only the files it staged, and v4.1 `rebar
+verify --strict` lists every other protected file as Untracked. Restore the
+manifest from before that commit (`git checkout <commit>~ --
+.rebar/integrity.json`), then sign that commit's protected files with v4.1
+`rebar commit -m "re-sign" <files>`.
 
 ---
 

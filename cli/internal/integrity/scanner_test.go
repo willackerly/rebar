@@ -127,3 +127,50 @@ func TestScanProtectedFilesSkipsPythonBytecode(t *testing.T) {
 		t.Errorf("tests = %v, want only tests/test_rollup.py", tests)
 	}
 }
+
+// The scan and ClassifyPath are one rule: with the contracts dir under a
+// test dir (src/contracts), a test file there is a protected test for both,
+// and a contract named like a test (CONTRACT-openapi.spec.md) is a contract
+// only, never in two categories. Files of a nested repository (a submodule)
+// are not scanned.
+func TestScanProtectedFilesAgreesWithClassifyPath(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".rebarrc", "contracts_dir = src/contracts\n")
+	testutil.WriteFile(t, root, "src/contracts/CONTRACT-A.1.0.md", "# A\n")
+	testutil.WriteFile(t, root, "src/contracts/CONTRACT-openapi.spec.md", "# openapi\n")
+	testutil.WriteFile(t, root, "src/contracts/y.test.ts", "expect(1)\n")
+	testutil.WriteFile(t, root, "src/contracts/notes.md", "# notes\n")
+	testutil.WriteFile(t, root, "tests/test_x.py", "assert True\n")
+	testutil.WriteFile(t, root, "tests/test_sub/.git", "gitdir: ../../.git/modules/test_sub\n")
+	testutil.WriteFile(t, root, "tests/test_sub/test_inner.py", "assert True\n")
+
+	got, err := ScanProtectedFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"src/contracts/CONTRACT-A.1.0.md":        CategoryContracts,
+		"src/contracts/CONTRACT-openapi.spec.md": CategoryContracts,
+		"src/contracts/y.test.ts":                CategoryTests,
+		"tests/test_x.py":                        CategoryTests,
+	}
+	n := 0
+	for cat, paths := range got {
+		for _, p := range paths {
+			p = filepath.ToSlash(p)
+			n++
+			if want[p] != cat {
+				t.Errorf("scan: %s in %q, want %q", p, cat, want[p])
+			}
+			if c, ok := ClassifyPath(root, p); !ok || c != cat {
+				t.Errorf("ClassifyPath(%s) = %q, %v; the scan says %q", p, c, ok, cat)
+			}
+		}
+	}
+	if n != len(want) {
+		t.Errorf("scan = %v, want %v", got, want)
+	}
+	if _, ok := ClassifyPath(root, "src/contracts/notes.md"); ok {
+		t.Error("src/contracts/notes.md classified as protected")
+	}
+}

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -66,15 +65,20 @@ func entryJSON(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, ok := m.Checksums[integrity.CategoryContracts][path]
-	if !ok {
+	if _, ok := m.Checksums[integrity.CategoryContracts][path]; !ok {
 		t.Fatalf("no entry for %s", path)
 	}
-	b, err := json.MarshalIndent(e, "      ", "  ")
+	data, err := m.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, `"path":"`+path+`"`) {
+			return line
+		}
+	}
+	t.Fatalf("no manifest line for %s", path)
+	return ""
 }
 
 func runCommitWith(t *testing.T, msg string, prune bool, args ...string) error {
