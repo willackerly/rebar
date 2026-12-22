@@ -57,6 +57,10 @@ func runMigrateManifest(cmd *cobra.Command, args []string) error {
 	}
 	changed := string(newData) != string(data)
 
+	gitignorePath := filepath.Join(root, ".gitignore")
+	oldGitignore, gitignoreErr := os.ReadFile(gitignorePath)
+	registryRemoved := false
+
 	var named []string
 	registry := filepath.ToSlash(filepath.Join(config.ContractsDirFor(root), "CONTRACT-REGISTRY.md"))
 	if !config.RegistryCommitted(root) {
@@ -65,7 +69,7 @@ func runMigrateManifest(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("git rm --cached %s: %s", registry, out)
 			}
 			fmt.Printf("  %s: no longer committed (kept on disk, gitignored)\n", registry)
-			changed = true
+			registryRemoved, changed = true, true
 		}
 		ensureGitignore(root)
 		if out, _ := gitx.Run(root, nil, "status", "--porcelain", "--", ".gitignore"); strings.TrimSpace(out) != "" {
@@ -80,12 +84,34 @@ func runMigrateManifest(cmd *cobra.Command, args []string) error {
 	if string(newData) != string(data) {
 		fmt.Println("  .rebar/integrity.json: schema 2.0 (one line per entry; modified_at and the registry entry dropped)")
 	}
+	// If anything below fails, put back what this command changed: the
+	// manifest, the registry in the index, .gitignore.
+	rollback := func(cause error) error {
+		os.WriteFile(integrity.ManifestPath(cfg.RebarDir), data, 0o644)
+		git(root, "add", "--", manifestRel)
+		if registryRemoved {
+			git(root, "add", "-f", "--", registry)
+		}
+		if gitignoreErr == nil {
+			os.WriteFile(gitignorePath, oldGitignore, 0o644)
+			if out, _ := gitx.Run(root, nil, "ls-files", "--", ".gitignore"); strings.TrimSpace(out) != "" {
+				git(root, "add", "--", ".gitignore")
+			}
+		} else if os.IsNotExist(gitignoreErr) {
+			git(root, "rm", "-q", "--cached", "--ignore-unmatch", "--", ".gitignore")
+			os.Remove(gitignorePath)
+		}
+		return fmt.Errorf("%w\nmigrate-manifest rolled back: the manifest, the registry and .gitignore are as they were", cause)
+	}
 	if err := m.Save(cfg.RebarDir); err != nil {
-		return err
+		return rollback(err)
 	}
 	if out, code := git(root, "add", "--", manifestRel); code != 0 {
-		return fmt.Errorf("staging the manifest: %s", out)
+		return rollback(fmt.Errorf("staging the manifest: %s", out))
 	}
 	commitMessage = migrateManifestMessage
-	return runCommit(nil, named)
+	if err := runCommit(nil, named); err != nil {
+		return rollback(err)
+	}
+	return nil
 }

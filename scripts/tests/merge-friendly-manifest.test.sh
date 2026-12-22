@@ -22,7 +22,8 @@
 #   T7  NEGATIVE: an unsigned edit made during a merge fails verify --strict,
 #       and rebar sync refuses a dirty work tree
 #   T8  migration: a schema 1.0 manifest that tracks a committed registry is
-#       moved by rebar migrate-manifest in one commit; verify --strict passes
+#       moved by rebar migrate-manifest in one commit; verify --strict passes;
+#       a migration whose commit fails is rolled back
 #   T9  the registry is checked, not signed: compute-registry --check (in
 #       rebar verify) catches a missing or stale committed registry; a stale
 #       uncommitted local copy is reported, not failed, and not rewritten;
@@ -219,6 +220,15 @@ PY
 check "T8: fixture: the registry is committed and in the manifest" \
   eval '[ -n "$(cd "$R8" && g ls-files architecture/CONTRACT-REGISTRY.md)" ] && contains "$(cat "$R8/.rebar/integrity.json")" -F CONTRACT-REGISTRY'
 check "T8: rebar verify reads the schema 1.0 manifest" contains "$(rbin "$R8" verify --strict)" -F 'Integrity verified'
+# A failed commit (a commit-msg hook that refuses) rolls the migration back.
+cp -R "$R8" "$R8-fail"
+mkdir -p "$R8-fail/.hooks" && printf '#!/bin/sh\nexit 1\n' > "$R8-fail/.hooks/commit-msg" && chmod +x "$R8-fail/.hooks/commit-msg"
+g -C "$R8-fail" config core.hooksPath .hooks
+before_manifest="$(cat "$R8-fail/.rebar/integrity.json")"; before_ignore="$(cat "$R8-fail/.gitignore")"
+out="$(rbin "$R8-fail" migrate-manifest)"; code=$?
+check "T8: a failed migrate-manifest commit is reported as rolled back" eval '[ $code -ne 0 ] && contains "$out" -F "rolled back"'
+check "T8: ... the manifest, the committed registry and .gitignore are as they were" \
+  eval '[ "$(cat "$R8-fail/.rebar/integrity.json")" = "$before_manifest" ] && [ "$(cat "$R8-fail/.gitignore")" = "$before_ignore" ] && [ -n "$(g -C "$R8-fail" ls-files architecture/CONTRACT-REGISTRY.md)" ] && [ -z "$(g -C "$R8-fail" status --porcelain --untracked-files=no)" ]'
 before="$(cd "$R8" && g rev-parse HEAD)"
 out="$(rbin "$R8" migrate-manifest)"; code=$?
 check "T8: rebar migrate-manifest succeeds in one commit" \
