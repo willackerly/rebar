@@ -80,4 +80,7 @@ Questions answered 2026-11-14:
    `false` in 3.1. Queued in INVENTORY.
 2. **Yes.** Tracked-files-only impl counting (`git grep`) shipped as a
    follow-up PR (`merge-friendly.test.sh` T6).
-3. **Skip.** No local merge driver.
+3. **Skip.** No local merge driver. *Reaffirmed 2026-12-22.* A driver was
+   proposed and built (`feedback/2026-12-22-integrity-merge-driver.md`,
+   branch `feat/integrity-merge-driver`) and then shelved in favour of
+   `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`.
