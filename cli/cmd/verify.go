@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/willackerly/rebar/cli/internal/checks"
+	"github.com/willackerly/rebar/cli/internal/config"
 	"github.com/willackerly/rebar/cli/internal/integrity"
 	"github.com/willackerly/rebar/cli/internal/signature"
 )
@@ -49,6 +51,14 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// The registry is derived from the contracts, not signed: check that it
+	// is what compute-registry generates (an uncommitted registry is only
+	// checked when a local copy exists).
+	registryOut, registryOK := checkRegistry(cfg.RepoRoot)
+	if !registryOK {
+		result.Clean = false
+	}
+
 	if jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -62,6 +72,9 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	fmt.Printf("%s — %s\n", header, time.Now().UTC().Format(time.RFC3339))
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 	fmt.Print(integrity.FormatResult(result))
+	if registryOut != "" {
+		fmt.Printf("\nRegistry (compute-registry --check):\n  %s\n", strings.ReplaceAll(strings.TrimSpace(registryOut), "\n", "\n  "))
+	}
 
 	// Signature verification
 	if verifySignatures {
@@ -179,4 +192,19 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	}
 
 	return nil
+}
+
+// checkRegistry runs compute-registry --check in root when the project has a
+// contracts directory, and returns its output and whether it passed.
+func checkRegistry(root string) (string, bool) {
+	if info, err := os.Stat(filepath.Join(root, config.ContractsDirFor(root))); err != nil || !info.IsDir() {
+		return "", true
+	}
+	c, ok := checks.Lookup("compute-registry")
+	if !ok {
+		return "", true
+	}
+	var out strings.Builder
+	code := c.Run(&checks.Context{Root: root, Dir: root, Stdout: &out, Stderr: &out}, []string{"--check"})
+	return out.String(), code == 0
 }

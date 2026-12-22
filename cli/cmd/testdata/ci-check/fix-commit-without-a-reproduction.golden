@@ -17,7 +17,7 @@ OK: 0 untracked TODOs. 1 tracked tasks.
 SKIP: tier 1 < required tier 2 (set REBAR_TIER or .rebarrc to change, or name it in checks_enable)
 
 ━━━ Registry Consistency ━━━
-FAIL: $ROOT/architecture/CONTRACT-REGISTRY.md does not exist. Generate it: rebar run compute-registry
+OK: Registry is current.
 
 ━━━ JTBD Presence ━━━
 SKIP: tier 1 < required tier 2 (set REBAR_TIER or .rebarrc to change, or name it in checks_enable)
@@ -69,7 +69,7 @@ SUMMARY
   PASS  Doc References
   PASS  TODO Tracking
   PASS  Doc Freshness
-  FAIL  Registry Consistency
+  PASS  Registry Consistency
   PASS  JTBD Presence
   PASS  Prefix Uniqueness
   PASS  Ground Truth
@@ -81,7 +81,7 @@ SUMMARY
   PASS  Bypass Flags Gate
   SKIP  Steward
 
-  11 passed, 2 failed, 3 skipped
+  12 passed, 1 failed, 3 skipped
 
 CI check failed. Fix the issues above or skip individual checks
 with environment variables (e.g., SKIP_FRESHNESS=1).

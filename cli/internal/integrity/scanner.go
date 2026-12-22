@@ -54,7 +54,7 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
 			continue
 		}
-		if contracts.IsCompanion(base) {
+		if contracts.IsCompanion(base) || IsDerived(base) {
 			continue
 		}
 		fullPath := filepath.Join(archDir, base)

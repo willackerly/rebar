@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/willackerly/rebar/cli/internal/gitx"
@@ -216,7 +215,6 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		entry := integrity.FileEntry{
 			SHA256:     hash,
 			Role:       role,
-			ModifiedAt: time.Now().UTC(),
 		}
 		if salt != nil {
 			roleSalt := integrity.ComputeRoleSalt(salt, role)
@@ -247,6 +245,15 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warning: could not hash %s: %v\n", file, err)
 			continue
 		}
+		if old, ok := manifest.Checksums[cat][file]; ok && sameSignature(old, entry, false) {
+			// The entry already records this content (e.g. a merge took it
+			// from the side that changed the file): keep it, so committing
+			// a merge rewrites no line it need not. The role HMAC is not
+			// compared: it is keyed by each clone's own salt, so another
+			// clone's entry never matches ours, and rewriting it would
+			// change the line on every clone that commits the merge.
+			continue
+		}
 		put(cat, file, entry)
 		updated++
 	}
@@ -260,8 +267,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		old, ok := manifest.Checksums[cat][file]
-		if ok && old.SHA256 == entry.SHA256 && old.Role == entry.Role &&
-			(salt == nil || old.RoleHMAC == entry.RoleHMAC) {
+		if ok && sameSignature(old, entry, salt != nil) {
 			// Already current: leave the entry (and its modified_at) alone,
 			// so a refresh never rewrites lines other branches also touch.
 			current = append(current, file)
@@ -399,6 +405,19 @@ func loweredFloors(before, after map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// sameSignature reports whether old already records what fresh does: the
+// same content, role and assertion count, and (when this clone has a salt)
+// the same role HMAC.
+func sameSignature(old, fresh integrity.FileEntry, checkHMAC bool) bool {
+	if old.SHA256 != fresh.SHA256 || old.Role != fresh.Role || (checkHMAC && old.RoleHMAC != fresh.RoleHMAC) {
+		return false
+	}
+	if (old.AssertCount == nil) != (fresh.AssertCount == nil) {
+		return false
+	}
+	return old.AssertCount == nil || *old.AssertCount == *fresh.AssertCount
 }
 
 func plural(n int, one, many string) string {

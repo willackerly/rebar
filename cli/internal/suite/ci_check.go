@@ -101,6 +101,9 @@ func runCICheck(ctx *checks.Context, args []string) int {
 	echo(out, "Running contract and documentation checks...")
 
 	r := &ciRun{ctx: ctx}
+	// An uncommitted registry (registry_committed = false) is generated
+	// before the checks that read it (doc references, prefix uniqueness).
+	checks.GenerateRegistryIfUncommitted(ctx)
 	for _, step := range ciSteps {
 		s := resolve(ctx, step.script, false)
 		if config.Getenv(step.skip) == "1" {

@@ -267,6 +267,19 @@ func RCValueOr(repoRoot, key, envVar, def string) string {
 	return def
 }
 
+// RegistryCommitted reports whether the project commits its generated
+// contract registry (.rebarrc registry_committed, env
+// REBAR_REGISTRY_COMMITTED; default false from rebar 5). When false the
+// registry is gitignored and generated where it is read (`rebar check`
+// generates it first), and compute-registry --check only checks a local copy.
+func RegistryCommitted(repoRoot string) bool {
+	switch RCValueOr(repoRoot, "registry_committed", "REBAR_REGISTRY_COMMITTED", "false") {
+	case "true", "1", "yes", "on":
+		return true
+	}
+	return false
+}
+
 // KnownChecks are the names checks_enable accepts: the script basenames
 // (without .sh) of every check the suites run. Mirrors _REBAR_KNOWN_CHECKS in
 // scripts/_rebar-config.sh.
