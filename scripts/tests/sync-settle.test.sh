@@ -24,6 +24,8 @@
 #       any protected file (the scan and sync classify alike) (probe T6b)
 #   S9  a contract named like a test (CONTRACT-openapi.spec.md) gets one
 #       entry, as a contract; verify --strict passes after init (probe T11)
+#   S10 a submodule at a test-like path (tests/test_sub) takes no part: a
+#       branch that bumps it syncs (probe T13)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -241,6 +243,25 @@ mkdir -p "$R/src/contracts" "$R/tests"
 check "S9: one entry for CONTRACT-openapi.spec.md, in contracts" \
   eval '[ "$(grep -c "CONTRACT-openapi.spec.md" "$R/.rebar/integrity.json")" = 1 ] && grep -q "openapi.spec.md\",\"category\":\"contracts\"" "$R/.rebar/integrity.json"'
 check "S9: verify --strict passes after init" contains "$(rbin "$R" verify --strict)" -F 'Integrity verified'
+
+# --- S10: a submodule at a test-like path ------------------------------------------
+S="$TMP/subrepo"
+mkdir -p "$S" && ( cd "$S" && g init -q -b main && echo a > a && g add a && g commit -q -m a ) || fail "S10 sub"
+R="$TMP/submodule"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g -c protocol.file.allow=always submodule add -q "$S" tests/test_sub && g commit -q -m sub
+  g checkout -q -b other
+  ( cd tests/test_sub && echo b > b && g add b && g commit -q -m b )
+  g add tests/test_sub && g commit -q -m bump
+  g checkout -q main && g -c protocol.file.allow=always submodule update -q
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m B architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+) || fail "S10 setup"
+out=$(rbin "$R" sync other); code=$?
+check "S10: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S10: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"

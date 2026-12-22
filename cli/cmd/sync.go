@@ -123,8 +123,10 @@ func treeBlobs(root, rev string) (map[string]string, error) {
 }
 
 // indexState reads the index: stage-0 paths with their blob, and the paths
-// git left unmerged.
-func indexState(root string) (merged map[string]string, conflicted map[string]bool) {
+// git left unmerged. Submodules (gitlinks, mode 160000) are another repo's
+// commit, not a file: they take no part, except that an unmerged one is
+// returned in links so sync reports it.
+func indexState(root string) (merged map[string]string, conflicted map[string]bool, links []string) {
 	out, _ := gitx.Run(root, nil, "ls-files", "-s", "-z")
 	merged, conflicted = map[string]string{}, map[string]bool{}
 	for _, rec := range splitNul(out) {
@@ -134,13 +136,19 @@ func indexState(root string) (merged map[string]string, conflicted map[string]bo
 		if !ok || len(f) != 3 {
 			continue
 		}
+		if f[0] == "160000" {
+			if f[2] != "0" {
+				links = append(links, p)
+			}
+			continue
+		}
 		if f[2] == "0" {
 			merged[p] = f[1]
 		} else {
 			conflicted[p] = true
 		}
 	}
-	return merged, conflicted
+	return merged, conflicted, uniqueSorted(links)
 }
 
 // blobHasher hashes blobs in checkout form (git cat-file --filters), the
@@ -219,7 +227,7 @@ func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string)
 			}
 		}
 	}
-	merged, conflicted := indexState(root)
+	merged, conflicted, links := indexState(root)
 	delete(conflicted, manifestRel)
 	delete(merged, manifestRel)
 
@@ -255,7 +263,7 @@ func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string)
 	for _, p := range res.Human {
 		protected[p.Path] = true
 	}
-	var other []string
+	other := links
 	for p := range conflicted {
 		if !protected[p] {
 			other = append(other, p)
