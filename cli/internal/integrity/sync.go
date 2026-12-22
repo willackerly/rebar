@@ -7,11 +7,19 @@ import (
 )
 
 // Manifest resolution for `rebar sync`: after git has merged (or, in a
-// rebase, cherry-picked) a commit into the working tree, decide each
-// protected file's entry from the merged content on disk and the manifests
-// of the base, ours and theirs.
+// rebase, cherry-picked) a commit into the index and work tree, decide each
+// protected file's entry from the merged tree and the manifests of the base,
+// ours and theirs.
 //
-// For a protected file P with merged content M on disk:
+// Which files take part is decided from git, not the disk: the protected
+// paths (ClassifyPath) of the merged index, plus every path any side's
+// manifest lists. A file only present in the work tree (never added) is left
+// to `rebar verify`. The merged content of a path is hashed from the work
+// tree, where git wrote it in checkout form (line endings, smudge filters),
+// the same form `rebar commit` hashes; a side's content is hashed in checkout
+// form too (git cat-file --filters).
+//
+// For a protected file P with merged content M:
 //
 //  1. Matched: some side's entry for P has sha256 = hash(M). That entry is
 //     kept as is (ours first, then theirs, then the base). Nothing is signed.
@@ -19,27 +27,35 @@ import (
 //     versions: P exists on both sides, each side's entry matches that side's
 //     committed content, and git merged P without a conflict. M is made only
 //     of changes signed on one side or the other, so `rebar sync` re-signs it
-//     through the commit path, and names it.
-//  3. Needs a human: anything else whose entry does not match M. Typically a
-//     side changed P without signing it (its entry does not match its
-//     content), P has a content conflict, or theirs adds a protected file with
-//     no entry. Nothing is signed; sync reports P and stops before
-//     committing, and `rebar verify --strict` keeps failing on P until a
-//     person reviews and signs it.
+//     through the commit path, names it, and lists it in an
+//     Integrity-resigned: trailer.
+//  3. Needs a human: anything else whose entry does not match M, including a
+//     file no side has an entry for that the merge changed (an untracked
+//     protected file edited with plain git on a branch). Nothing is signed;
+//     sync reports P and stops before committing, and `rebar verify --strict`
+//     keeps failing on P until a person reviews and signs it.
 //
 // A file the merge deleted loses its entry when the deleting side's manifest
 // dropped it too (a deletion made through rebar commit); otherwise the entry
-// stays and P needs a human. A protected file on disk with no entry anywhere
-// that ours already had is left to `rebar verify` (Untracked), not reported.
+// stays and P needs a human. A protected file no side has an entry for, and
+// that the merge leaves as ours had it, is left to `rebar verify`
+// (Untracked).
 //
-// Sync requires a clean work tree, so no edit of the person running it can
-// be in M: every byte of M comes from a commit.
+// Sync requires a clean work tree, so every byte of M comes from a commit.
 
-// SyncSide is one side of a merge: its manifest (nil if it has none) and the
-// committed content hash of a path (ok=false when the path is absent).
+// SyncSide is one side of a merge: its manifest (nil if it has none), the
+// blob of each path in its tree, and a function hashing a blob of a path in
+// checkout form.
 type SyncSide struct {
 	Manifest *Manifest
-	FileSHA  func(path string) (sha string, ok bool)
+	Blobs    map[string]string // path → blob id
+	// Hash returns the sha256 of the blob of path in checkout form.
+	Hash func(path, blob string) (string, bool)
+	// Assumed marks paths whose current content this side is taken to have
+	// signed: `rebar sync --rebase` re-signs a file merged from two signed
+	// versions only once, after the replay, so a later replayed commit sees
+	// the provisional content as signed (path → its sha256).
+	Assumed map[string]string
 }
 
 // Problem is a protected file sync will not sign.
@@ -51,8 +67,12 @@ type Problem struct {
 // SyncResolution is the outcome of ResolveSync.
 type SyncResolution struct {
 	Manifest *Manifest
-	Resign   []string  // class 2, sorted
-	Human    []Problem // class 3, sorted by path
+	Resign   []string          // class 2, sorted
+	ResignTo map[string]string // class 2: path → sha256 of the merged content
+	Human    []Problem         // class 3, sorted by path
+	// Allowed are the protected paths the commit that follows may sign or
+	// keep: those matched (class 1) and those re-signed (class 2).
+	Allowed map[string]bool
 }
 
 func (s SyncSide) entry(p string) (FileEntry, string, bool) {
@@ -68,19 +88,27 @@ func (s SyncSide) entry(p string) (FileEntry, string, bool) {
 }
 
 // signed reports whether the side's entry for p matches its committed
-// content.
+// content (or the side is assumed to have signed it).
 func (s SyncSide) signed(p string) bool {
-	e, _, ok := s.entry(p)
+	blob, present := s.Blobs[p]
+	if !present {
+		return false
+	}
+	sha, ok := s.Hash(p, blob)
 	if !ok {
 		return false
 	}
-	sha, present := s.FileSHA(p)
-	return present && sha == e.SHA256
+	if want, assumed := s.Assumed[p]; assumed && want == sha {
+		return true
+	}
+	e, _, ok := s.entry(p)
+	return ok && sha == e.SHA256
 }
 
-// ResolveSync resolves the manifest for the merged tree at repoRoot.
-// conflicted holds the paths git left with content conflicts.
-func ResolveSync(repoRoot string, base, ours, theirs SyncSide, conflicted map[string]bool) (*SyncResolution, error) {
+// ResolveSync resolves the manifest for the merge in repoRoot. merged maps
+// the paths of the merged index (stage 0) to their blob; conflicted holds
+// the paths git left unmerged.
+func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string]string, conflicted map[string]bool) (*SyncResolution, error) {
 	out := &Manifest{Checksums: map[string]map[string]FileEntry{
 		CategoryEnforcement: {}, CategoryContracts: {}, CategoryTests: {},
 	}}
@@ -105,19 +133,23 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, conflicted map[st
 		}
 	}
 
-	onDisk, err := ScanProtectedFiles(repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	scanCat := map[string]string{}
-	for cat, paths := range onDisk {
-		for _, p := range paths {
-			scanCat[filepath.ToSlash(p)] = cat
+	paths := map[string]bool{}
+	classified := map[string]string{}
+	for _, set := range []map[string]string{merged, ours.Blobs, theirs.Blobs} {
+		for p := range set {
+			if cat, ok := ClassifyPath(repoRoot, p); ok {
+				classified[p] = cat
+				if _, inMerged := merged[p]; inMerged || conflicted[p] {
+					paths[p] = true
+				}
+			}
 		}
 	}
-	paths := map[string]bool{}
-	for p := range scanCat {
-		paths[p] = true
+	for p := range conflicted {
+		if cat, ok := ClassifyPath(repoRoot, p); ok {
+			classified[p] = cat
+			paths[p] = true
+		}
 	}
 	for _, s := range []SyncSide{base, ours, theirs} {
 		if s.Manifest == nil {
@@ -130,7 +162,7 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, conflicted map[st
 		}
 	}
 
-	res := &SyncResolution{Manifest: out}
+	res := &SyncResolution{Manifest: out, ResignTo: map[string]string{}, Allowed: map[string]bool{}}
 	put := func(cat, p string, e FileEntry) {
 		if out.Checksums[cat] == nil {
 			out.Checksums[cat] = map[string]FileEntry{}
@@ -138,16 +170,28 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, conflicted map[st
 		out.Checksums[cat][p] = e
 	}
 	human := func(p, reason string) { res.Human = append(res.Human, Problem{p, reason}) }
+	provisional := func(p string, eA FileEntry, catA string, inManA bool, eB FileEntry, catB string, inManB bool) {
+		if inManA {
+			put(catA, p, eA)
+		} else if inManB {
+			put(catB, p, eB)
+		}
+	}
 
 	for p := range paths {
 		eA, catA, inManA := ours.entry(p)
 		eB, catB, inManB := theirs.entry(p)
 		eO, catO, inManO := base.entry(p)
-		_, inA := ours.FileSHA(p)
-		_, inB := theirs.FileSHA(p)
+		blobA, inA := ours.Blobs[p]
+		_, inB := theirs.Blobs[p]
 
-		full := filepath.Join(repoRoot, filepath.FromSlash(p))
-		if _, err := os.Lstat(full); err != nil {
+		if conflicted[p] {
+			provisional(p, eA, catA, inManA, eB, catB, inManB)
+			human(p, "content conflict: resolve it, review, then sign it with rebar commit")
+			continue
+		}
+		blobM, inM := merged[p]
+		if !inM {
 			// Deleted by the merge.
 			switch {
 			case !inManA && !inManB:
@@ -158,64 +202,52 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, conflicted map[st
 			case !inA && !inB:
 				// gone on both sides; keep whichever entry remains for
 				// verify's stale/ratchet handling
-				if inManA {
-					put(catA, p, eA)
-				} else {
-					put(catB, p, eB)
-				}
+				provisional(p, eA, catA, inManA, eB, catB, inManB)
 			default:
-				if inManA {
-					put(catA, p, eA)
-				} else {
-					put(catB, p, eB)
-				}
+				provisional(p, eA, catA, inManA, eB, catB, inManB)
 				human(p, "deleted by the merge, but the deleting side's manifest still lists it (a deletion made without rebar commit)")
 			}
 			continue
 		}
-		if conflicted[p] {
-			if inManA {
-				put(catA, p, eA)
-			} else if inManB {
-				put(catB, p, eB)
-			}
-			human(p, "content conflict: resolve it, review, then sign it with rebar commit")
-			continue
-		}
-		m, err := HashFile(full)
+		m, err := HashFile(filepath.Join(repoRoot, filepath.FromSlash(p)))
 		if err != nil {
+			if os.IsNotExist(err) {
+				human(p, "in the merged index but not in the work tree")
+				continue
+			}
 			return nil, err
 		}
 		switch {
 		case inManA && eA.SHA256 == m:
 			put(catA, p, eA)
+			res.Allowed[p] = true
 			continue
 		case inManB && eB.SHA256 == m:
 			put(catB, p, eB)
+			res.Allowed[p] = true
 			continue
 		case inManO && eO.SHA256 == m:
 			put(catO, p, eO)
+			res.Allowed[p] = true
 			continue
 		}
 
 		// No entry matches the merged content.
-		cat := scanCat[p]
+		provisional(p, eA, catA, inManA, eB, catB, inManB)
+		cat := classified[p]
 		if cat == "" {
 			cat = firstNonEmpty(catA, catB, catO)
 		}
-		if inManA {
-			put(catA, p, eA) // provisional: replaced by the re-sign, or left to fail verify
-		} else if inManB {
-			put(catB, p, eB)
-		}
 		switch {
 		case !inManA && !inManB && !inManO:
-			if inA {
-				continue // untracked already on our side: verify reports it
+			if inA && blobM == blobA {
+				continue // untracked on our side and unchanged by the merge: verify reports it
 			}
-			human(p, "new protected file with no entry on either side (added without rebar commit)")
+			human(p, "protected file with no entry on any side, changed by the merge (never signed)")
 		case inA && inB && ours.signed(p) && theirs.signed(p):
 			res.Resign = append(res.Resign, p)
+			res.ResignTo[p] = m
+			res.Allowed[p] = true
 			if !inManA && !inManB {
 				put(cat, p, eO)
 			}

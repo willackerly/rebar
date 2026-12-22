@@ -19,6 +19,19 @@ var commitRole string
 var commitPruneMissing bool
 var commitAllowFloorDrop bool
 
+// Set by rebar sync before it calls runCommit (not flags):
+//   - commitSignOnly, when non-nil, is every protected path the commit may
+//     sign or keep; any other staged or named protected file makes the
+//     commit fail instead of being signed (fail-closed: sync approved only
+//     these);
+//   - commitResigned are the files sync re-signs because git merged them
+//     cleanly from two signed versions; each gets an Integrity-resigned:
+//     trailer so the re-sign is visible in history.
+var (
+	commitSignOnly map[string]bool
+	commitResigned []string
+)
+
 var commitCmd = &cobra.Command{
 	Use:   "commit [files...]",
 	Short: "Enforced commit — runs checks, updates integrity manifest",
@@ -237,6 +250,18 @@ func runCommit(cmd *cobra.Command, args []string) error {
 		manifest.Checksums[cat][file] = entry
 	}
 
+	if commitSignOnly != nil {
+		var refused []string
+		for _, file := range append(append([]string{}, staged...), toSign...) {
+			if _, isProtected := protectedSet[file]; isProtected && !commitSignOnly[file] {
+				refused = append(refused, file)
+			}
+		}
+		if len(refused) > 0 {
+			return fmt.Errorf("refusing to sign %s: rebar sync did not approve it (no side signed this content)", strings.Join(uniqueSorted(refused), ", "))
+		}
+	}
+
 	updated := 0
 	for _, file := range staged {
 		cat, isProtected := protectedSet[file]
@@ -330,7 +355,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 7. Commit. Re-signed and pruned entries are named in the message, so
 	// a manifest-only commit says what it changed and why in `git log`.
-	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered))
+	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered, commitResigned...))
 	gitCommit.Stdout = os.Stdout
 	gitCommit.Stderr = os.Stderr
 	if err := gitCommit.Run(); err != nil {
@@ -367,9 +392,22 @@ func runCommit(cmd *cobra.Command, args []string) error {
 // line: the commit's diff shows them. A path with a control character is
 // written as a quoted Go string, so a newline in a file name cannot forge a
 // trailer.
-func integrityMessage(msg string, added, refreshed, pruned, lowered []string) string {
-	if len(added)+len(refreshed)+len(pruned)+len(lowered) == 0 {
+func integrityMessage(msg string, added, refreshed, pruned, lowered []string, resigned ...string) string {
+	if len(added)+len(refreshed)+len(pruned)+len(lowered)+len(resigned) == 0 {
 		return msg
+	}
+	if len(resigned) > 0 {
+		isResigned := map[string]bool{}
+		for _, p := range resigned {
+			isResigned[p] = true
+		}
+		var rest []string
+		for _, p := range refreshed {
+			if !isResigned[p] {
+				rest = append(rest, p)
+			}
+		}
+		refreshed = rest
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(msg, "\n"))
@@ -377,7 +415,7 @@ func integrityMessage(msg string, added, refreshed, pruned, lowered []string) st
 	for _, group := range []struct {
 		key   string
 		paths []string
-	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-pruned", pruned}} {
+	}{{"Integrity-added", added}, {"Integrity-refreshed", refreshed}, {"Integrity-resigned", resigned}, {"Integrity-pruned", pruned}} {
 		for _, p := range group.paths {
 			b.WriteString(group.key + ": " + trailerPath(p) + "\n")
 		}

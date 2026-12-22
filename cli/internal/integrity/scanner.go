@@ -3,6 +3,7 @@ package integrity
 import (
 	"bufio"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -67,10 +68,9 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 
 	// Tests: find test files recursively
 	// Patterns: *.test.*, *.spec.*, *_test.go
-	testDirs := []string{"tests", "test", "src", "internal", "cmd", "client", "packages", "lib", "app"}
 	seen := map[string]bool{}
 
-	for _, dir := range testDirs {
+	for _, dir := range []string{"tests", "test", "src", "internal", "cmd", "client", "packages", "lib", "app"} {
 		base := filepath.Join(repoRoot, dir)
 		if _, err := os.Stat(base); os.IsNotExist(err) {
 			continue
@@ -80,8 +80,7 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 				return nil
 			}
 			if info.IsDir() {
-				name := info.Name()
-				if name == "node_modules" || name == "vendor" || name == "dist" || name == ".git" || name == "__pycache__" {
+				if skippedDirs[info.Name()] {
 					return filepath.SkipDir
 				}
 				return nil
@@ -149,4 +148,52 @@ func CountAssertions(path string) (int, error) {
 		}
 	}
 	return count, scanner.Err()
+}
+
+// testDirs are the top-level directories searched for test files.
+var testDirs = map[string]bool{"tests": true, "test": true, "src": true, "internal": true, "cmd": true, "client": true, "packages": true, "lib": true, "app": true}
+
+// skippedDirs are directory names the test search never enters.
+var skippedDirs = map[string]bool{"node_modules": true, "vendor": true, "dist": true, ".git": true, "__pycache__": true}
+
+// ClassifyPath applies ScanProtectedFiles' rules to one repo-relative,
+// slash-separated path without touching the disk: the category of the
+// protected file it names, or ok=false. `rebar sync` classifies the paths of
+// the merged tree with it, so a file that is only in the work tree (not
+// added to git) never takes part in a merge decision.
+func ClassifyPath(repoRoot, rel string) (category string, ok bool) {
+	rel = filepath.ToSlash(rel)
+	dir, base := path.Split(rel)
+	dir = strings.TrimSuffix(dir, "/")
+	if dir == "scripts" && strings.HasSuffix(base, ".sh") {
+		return CategoryEnforcement, true
+	}
+	contractsDir := strings.TrimSuffix(filepath.ToSlash(config.ContractsDirFor(repoRoot)), "/")
+	if dir == contractsDir {
+		prefix := config.ContractPrefixFor(repoRoot)
+		if !contracts.MatchName(base, prefix) || IsDerived(rel) || contracts.IsCompanion(base) {
+			return "", false
+		}
+		switch base {
+		case "CONTRACT-TEMPLATE.md", "CONTRACT-REGISTRY.template.md", "CONTRACT-SEAM-TEMPLATE.md":
+			return "", false
+		}
+		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
+			return "", false
+		}
+		return CategoryContracts, true
+	}
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 || !testDirs[parts[0]] {
+		return "", false
+	}
+	for _, p := range parts[1 : len(parts)-1] {
+		if skippedDirs[p] {
+			return "", false
+		}
+	}
+	if isTestFile(base) {
+		return CategoryTests, true
+	}
+	return "", false
 }

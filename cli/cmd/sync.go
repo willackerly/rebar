@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/willackerly/rebar/cli/internal/checks"
@@ -28,17 +29,28 @@ signs, so the result verifies:
   rebar sync main             git merge main, then commit the merge with rebar commit
   rebar sync main --rebase    replay this branch's commits onto main, one by one
 
-For every protected file, sync keeps the manifest entry whose sha256 matches
-the merged file. A file both sides changed and git merged cleanly, where each
-side had signed its own version, is re-signed (rebar commit). Anything else
-whose entry does not match is listed as needing a human and is NOT signed:
-a change made on either side without rebar commit, a content conflict, a
-protected file added without an entry. Then sync stops: in merge mode the
-merge is left in progress for you to review (finish with rebar commit, or git
-merge --abort); in rebase mode the branch is left unchanged.
+For every protected file of the merged tree, sync keeps the manifest entry
+whose sha256 matches the merged file. A file both sides changed and git
+merged cleanly, where each side had signed its own version, is re-signed
+(rebar commit; the commit gets an Integrity-resigned: line for it). Anything
+else whose entry does not match is listed as needing a human and is NOT
+signed: a change made on either side without rebar commit, a content
+conflict, a protected file the merge changed that no side has an entry for.
+Then sync stops: in merge mode the merge is left in progress for you to
+review (finish with rebar commit, or git merge --abort); in rebase mode the
+branch is left unchanged.
+
+Decisions come from git (the merged index and each side's tree), not from
+the disk: a file you never added to git takes no part (rebar verify reports
+it).
 
 The contract registry is regenerated from the merged contracts (and staged
 when registry_committed = true).
+
+--rebase replays in a temporary worktree with git hooks disabled for the
+replayed commits (their content was checked when they were first
+committed); the final re-sign commit goes through rebar commit and its
+checks.
 
 Needs a clean work tree: every byte sync signs comes from a commit.`,
 	Args: cobra.ExactArgs(1),
@@ -65,13 +77,8 @@ func runSync(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("the work tree has uncommitted changes; commit (rebar commit) or stash them first:\n%s", out)
 	}
 	for _, f := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"} {
-		if p := gitx.Subst(root, "rev-parse", "--git-path", f); p != "" {
-			if !filepath.IsAbs(p) {
-				p = filepath.Join(root, p)
-			}
-			if _, err := os.Stat(p); err == nil {
-				return fmt.Errorf("a merge, rebase or cherry-pick is in progress (%s): finish or abort it first", f)
-			}
+		if gitPathExists(root, f) {
+			return fmt.Errorf("a merge, rebase or cherry-pick is in progress (%s): finish or abort it first", f)
 		}
 	}
 	targetRev := gitx.Subst(root, "rev-parse", "--verify", "--quiet", target+"^{commit}")
@@ -84,42 +91,122 @@ func runSync(cmd *cobra.Command, args []string) error {
 	return syncByMerge(root, target, targetRev)
 }
 
-// side builds the SyncSide of commit rev.
-func side(root, rev string) integrity.SyncSide {
-	s := integrity.SyncSide{FileSHA: func(p string) (string, bool) {
-		c := exec.Command("git", "-C", root, "cat-file", "blob", rev+":"+p)
-		data, err := c.Output()
-		if err != nil {
-			return "", false
-		}
-		h := sha256.Sum256(data)
-		return hex.EncodeToString(h[:]), true
-	}}
-	c := exec.Command("git", "-C", root, "cat-file", "blob", rev+":.rebar/integrity.json")
-	if data, err := c.Output(); err == nil {
-		if m, err := integrity.ParseManifest(data); err == nil {
-			s.Manifest = m
-		}
+func gitPathExists(root, name string) bool {
+	p := gitx.Subst(root, "rev-parse", "--git-path", name)
+	if p == "" {
+		return false
 	}
-	return s
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(root, p)
+	}
+	_, err := os.Stat(p)
+	return err == nil
 }
 
-// conflictedPaths lists the unmerged paths.
-func conflictedPaths(root string) map[string]bool {
-	out, _ := gitx.Run(root, nil, "diff", "--name-only", "--diff-filter=U", "-z")
-	set := map[string]bool{}
-	for _, p := range splitNul(out) {
-		set[p] = true
+// treeBlobs lists the blobs of rev's tree: path → blob id, one git process.
+func treeBlobs(root, rev string) (map[string]string, error) {
+	out, code := gitx.Run(root, nil, "ls-tree", "-r", "-z", "--full-tree", rev)
+	if code != 0 {
+		return nil, fmt.Errorf("git ls-tree %s failed", rev)
 	}
-	return set
+	blobs := map[string]string{}
+	for _, rec := range splitNul(out) {
+		// "<mode> SP <type> SP <oid> TAB <path>"
+		meta, p, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || f[1] != "blob" {
+			continue
+		}
+		blobs[p] = f[2]
+	}
+	return blobs, nil
+}
+
+// indexState reads the index: stage-0 paths with their blob, and the paths
+// git left unmerged.
+func indexState(root string) (merged map[string]string, conflicted map[string]bool) {
+	out, _ := gitx.Run(root, nil, "ls-files", "-s", "-z")
+	merged, conflicted = map[string]string{}, map[string]bool{}
+	for _, rec := range splitNul(out) {
+		// "<mode> SP <oid> SP <stage> TAB <path>"
+		meta, p, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 {
+			continue
+		}
+		if f[2] == "0" {
+			merged[p] = f[1]
+		} else {
+			conflicted[p] = true
+		}
+	}
+	return merged, conflicted
+}
+
+// blobHasher hashes blobs in checkout form (git cat-file --filters), the
+// form rebar commit hashes from the work tree, memoized by blob and path.
+type blobHasher struct {
+	root string
+	mu   sync.Mutex
+	memo map[string]string
+}
+
+func (h *blobHasher) hash(p, blob string) (string, bool) {
+	key := blob + "\x00" + p
+	h.mu.Lock()
+	if v, ok := h.memo[key]; ok {
+		h.mu.Unlock()
+		return v, v != ""
+	}
+	h.mu.Unlock()
+	c := exec.Command("git", "-C", h.root, "cat-file", "--filters", "--path="+p, blob)
+	data, err := c.Output()
+	sum := ""
+	if err == nil {
+		s := sha256.Sum256(data)
+		sum = hex.EncodeToString(s[:])
+	}
+	h.mu.Lock()
+	h.memo[key] = sum
+	h.mu.Unlock()
+	return sum, sum != ""
+}
+
+// side builds the SyncSide of commit rev. A manifest that exists at rev but
+// cannot be parsed is an error, never "no manifest".
+func side(root, rev string, h *blobHasher) (integrity.SyncSide, error) {
+	blobs, err := treeBlobs(root, rev)
+	if err != nil {
+		return integrity.SyncSide{}, err
+	}
+	s := integrity.SyncSide{Blobs: blobs, Hash: h.hash}
+	if blob, ok := blobs[manifestRel]; ok {
+		data, err := exec.Command("git", "-C", root, "cat-file", "blob", blob).Output()
+		if err != nil {
+			return s, fmt.Errorf("reading the manifest at %s: %w", rev, err)
+		}
+		m, err := integrity.ParseManifest(data)
+		if err != nil {
+			return s, fmt.Errorf("the manifest at %s is unreadable: %w", shortRev(root, rev), err)
+		}
+		s.Manifest = m
+	}
+	return s, nil
+}
+
+func shortRev(root, rev string) string {
+	if s := gitx.Subst(root, "rev-parse", "--short", rev); s != "" {
+		return s
+	}
+	return rev
 }
 
 const manifestRel = ".rebar/integrity.json"
 
-// settle resolves the manifest and the registry in the merged work tree,
-// stages them, and returns the resolution and the other conflicted paths.
-func settle(root, baseRev, oursRev, theirsRev string) (*integrity.SyncResolution, []string, error) {
-	conflicted := conflictedPaths(root)
+// settle resolves the manifest and the registry in the merged index and work
+// tree at root, stages them, and returns the resolution and the conflicted
+// paths that are not protected.
+func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string) (*integrity.SyncResolution, []string, error) {
 	registry := filepath.ToSlash(filepath.Join(config.ContractsDirFor(root), "CONTRACT-REGISTRY.md"))
 
 	// The registry is derived: regenerate it from the merged contracts.
@@ -129,16 +216,31 @@ func settle(root, baseRev, oursRev, theirsRev string) (*integrity.SyncResolution
 			c.Run(&checks.Context{Root: root, Dir: root, Stdout: &sink, Stderr: &sink}, nil)
 			if out, _ := gitx.Run(root, nil, "ls-files", "--", registry); strings.TrimSpace(out) != "" {
 				git(root, "add", "--", registry)
-				delete(conflicted, registry)
 			}
 		}
 	}
+	merged, conflicted := indexState(root)
+	delete(conflicted, manifestRel)
+	delete(merged, manifestRel)
 
-	base := integrity.SyncSide{FileSHA: func(string) (string, bool) { return "", false }}
+	h := &blobHasher{root: root, memo: map[string]string{}}
+	base := integrity.SyncSide{Blobs: map[string]string{}, Hash: h.hash}
+	var err error
 	if baseRev != "" {
-		base = side(root, baseRev)
+		if base, err = side(root, baseRev, h); err != nil {
+			return nil, nil, err
+		}
 	}
-	res, err := integrity.ResolveSync(root, base, side(root, oursRev), side(root, theirsRev), conflicted)
+	ours, err := side(root, oursRev, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	ours.Assumed = assumed
+	theirs, err := side(root, theirsRev, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	res, err := integrity.ResolveSync(root, base, ours, theirs, merged, conflicted)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -148,7 +250,6 @@ func settle(root, baseRev, oursRev, theirsRev string) (*integrity.SyncResolution
 	if out, code := git(root, "add", "--", manifestRel); code != 0 {
 		return nil, nil, fmt.Errorf("staging the manifest: %s", out)
 	}
-	delete(conflicted, manifestRel)
 
 	protected := map[string]bool{}
 	for _, p := range res.Human {
@@ -178,6 +279,14 @@ func reportProblems(res *integrity.SyncResolution, other []string, where string)
 	}
 }
 
+// commitApproved runs rebar commit allowed to sign only what settle
+// approved, with an Integrity-resigned: line per re-signed file.
+func commitApproved(msg string, allowed map[string]bool, resigned, named []string) error {
+	commitMessage, commitSignOnly, commitResigned = msg, allowed, resigned
+	defer func() { commitSignOnly, commitResigned = nil, nil }()
+	return runCommit(nil, named)
+}
+
 func syncByMerge(root, target, targetRev string) error {
 	baseRev := gitx.Subst(root, "merge-base", "HEAD", targetRev)
 	oursRev := gitx.Subst(root, "rev-parse", "HEAD")
@@ -185,11 +294,16 @@ func syncByMerge(root, target, targetRev string) error {
 		fmt.Printf("Already up to date with %s.\n", target)
 		return nil
 	}
-	out, _ := git(root, "merge", "--no-commit", "--no-ff", targetRev)
+	out, code := git(root, "merge", "--no-commit", "--no-ff", targetRev)
 	fmt.Print(out)
-	res, other, err := settle(root, baseRev, oursRev, targetRev)
+	if !gitPathExists(root, "MERGE_HEAD") {
+		// git refused to start the merge (e.g. an untracked file it would
+		// overwrite) and changed nothing; there is nothing to settle.
+		return fmt.Errorf("git merge did not start (exit %d); nothing was merged or committed. Fix what git reports above and rerun rebar sync", code)
+	}
+	res, other, err := settle(root, baseRev, oursRev, targetRev, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w\n(the merge is left in progress: git merge --abort to undo it)", err)
 	}
 	if len(res.Human) > 0 || len(other) > 0 {
 		reportProblems(res, other, "")
@@ -205,8 +319,7 @@ func syncByMerge(root, target, targetRev string) error {
 			fmt.Printf("  %s\n", p)
 		}
 	}
-	commitMessage = mergeMessage(target)
-	if err := runCommit(nil, nil); err != nil {
+	if err := commitApproved(mergeMessage(target), res.Allowed, res.Resign, nil); err != nil {
 		return fmt.Errorf("committing the merge: %w (the merge is left in progress)", err)
 	}
 	return reportVerify(root)
@@ -228,10 +341,7 @@ func syncByRebase(root, target, targetRev string) error {
 	if merges := gitx.Subst(root, "rev-list", "--merges", targetRev+"..HEAD"); merges != "" {
 		return fmt.Errorf("%s has merge commits since %s; rebar sync --rebase replays linear history only: use rebar sync %s (merge)", branch, target, target)
 	}
-	var commits []string
-	for _, c := range strings.Fields(gitx.Subst(root, "rev-list", "--reverse", targetRev+"..HEAD")) {
-		commits = append(commits, c)
-	}
+	commits := strings.Fields(gitx.Subst(root, "rev-list", "--reverse", targetRev+"..HEAD"))
 	if len(commits) == 0 {
 		if out, code := git(root, "merge", "--ff-only", "-q", targetRev); code != 0 {
 			return fmt.Errorf("fast-forwarding to %s: %s", target, out)
@@ -241,7 +351,7 @@ func syncByRebase(root, target, targetRev string) error {
 	}
 
 	// Replay in a temporary worktree: the branch and this work tree stay
-	// untouched until every commit has replayed and verified its entries.
+	// untouched until every commit has replayed.
 	tmp, err := os.MkdirTemp("", "rebar-sync-")
 	if err != nil {
 		return err
@@ -252,16 +362,20 @@ func syncByRebase(root, target, targetRev string) error {
 	}
 	defer git(root, "worktree", "remove", "--force", tmp)
 
+	// Files re-signed provisionally: the replay commits their merged content
+	// with the provisional entry, and a later replayed commit takes that
+	// content as signed by ours (path → sha256).
+	assumed := map[string]string{}
 	resign := map[string]bool{}
 	for i, c := range commits {
-		short := gitx.Subst(root, "rev-parse", "--short", c)
+		short := shortRev(root, c)
 		subject := gitx.Subst(root, "log", "-1", "--format=%s", c)
 		git(tmp, "cherry-pick", "--no-commit", c)
 		head := gitx.Subst(tmp, "rev-parse", "HEAD")
-		res, other, err := settle(tmp, c+"^", head, c)
+		res, other, err := settle(tmp, c+"^", head, c, assumed)
 		if err != nil {
 			git(tmp, "cherry-pick", "--quit")
-			return err
+			return fmt.Errorf("%w (%s unchanged)", err, branch)
 		}
 		if len(res.Human) > 0 || len(other) > 0 {
 			git(tmp, "cherry-pick", "--quit")
@@ -272,13 +386,16 @@ func syncByRebase(root, target, targetRev string) error {
 		}
 		for _, p := range res.Resign {
 			resign[p] = true
+			assumed[p] = res.ResignTo[p]
 		}
 		git(tmp, "cherry-pick", "--quit")
 		if _, code := gitx.Run(tmp, nil, "diff", "--cached", "--quiet"); code == 0 {
 			fmt.Printf("  skipped %s %s (already in %s)\n", short, subject, target)
 			continue
 		}
-		if out, code := git(tmp, "commit", "-q", "--no-edit", "-C", c); code != 0 {
+		// Hooks off: these commits were checked when first made; the
+		// re-sign below goes through rebar commit and its checks.
+		if out, code := git(tmp, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--no-edit", "-C", c); code != 0 {
 			return fmt.Errorf("committing %s while replaying: %s (%s unchanged)", short, out, branch)
 		}
 		fmt.Printf("  replayed %s %s\n", short, subject)
@@ -288,17 +405,23 @@ func syncByRebase(root, target, targetRev string) error {
 		return fmt.Errorf("moving %s to the replayed commits: %s", branch, out)
 	}
 	git(root, "update-ref", "ORIG_HEAD", origHead)
-	fmt.Printf("%s now replays %d commit(s) on %s (previous tip: ORIG_HEAD %s).\n", branch, len(commits), target, origHead[:7])
+	fmt.Printf("%s now replays %d commit(s) on %s (previous tip: ORIG_HEAD %s).\n", branch, len(commits), target, shortRev(root, origHead))
 
-	// Re-sign, through rebar commit, the files whose merged content each side
-	// had signed and whose entry still does not match.
+	// Re-sign, through rebar commit, the files whose final content is what
+	// the replay approved and whose entry still does not match.
 	var refresh []string
+	allowed := map[string]bool{}
 	for p := range resign {
 		if !integrity.MatchesHead(root, p) {
 			continue
 		}
-		if e := entryFor(root, p); e == nil || !fileMatches(root, p, e.SHA256) {
+		sha, err := integrity.HashFile(filepath.Join(root, p))
+		if err != nil || sha != assumed[p] {
+			continue
+		}
+		if e := entryFor(root, p); e == nil || e.SHA256 != sha {
 			refresh = append(refresh, p)
+			allowed[p] = true
 		}
 	}
 	if len(refresh) > 0 {
@@ -307,8 +430,7 @@ func syncByRebase(root, target, targetRev string) error {
 		for _, p := range refresh {
 			fmt.Printf("  %s\n", p)
 		}
-		commitMessage = "chore(rebar): re-sign merged entries after sync onto " + target
-		if err := runCommit(nil, refresh); err != nil {
+		if err := commitApproved("chore(rebar): re-sign merged entries after sync onto "+target, allowed, refresh, refresh); err != nil {
 			return err
 		}
 	}
@@ -328,26 +450,22 @@ func entryFor(root, p string) *integrity.FileEntry {
 	return nil
 }
 
-func fileMatches(root, p, sha string) bool {
-	h, err := integrity.HashFile(filepath.Join(root, p))
-	return err == nil && h == sha
-}
-
 // reportVerify prints the verify verdict after a sync.
 func reportVerify(root string) error {
 	m, err := integrity.LoadManifest(filepath.Join(root, ".rebar"))
 	if err != nil {
-		return err
+		return manifestError(err)
 	}
 	salt, _ := integrity.LoadSalt(filepath.Join(root, ".rebar"))
 	r, err := integrity.Verify(root, m, salt)
 	if err != nil {
 		return err
 	}
-	if r.Clean && len(r.Untracked) == 0 {
+	if r.Clean {
 		fmt.Println("\nIntegrity verified ✓")
 		return nil
 	}
 	fmt.Print(integrity.FormatResult(r))
 	return nil
 }
+

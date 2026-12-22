@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Regression test: what rebar sync decides, and from what. Each case is a
+# probe from the independent review of the v4.1 manifest work (see
+# feedback/2026-12-22-merge-friendly-manifest-and-sync.md).
+#
+#   S1  NEGATIVE: a protected file with no entry on any side (committed
+#       without rebar) that the target changed with plain git is listed as
+#       needing a human and NOT signed; nothing is committed (probe p2)
+#   S2  NEGATIVE: when git refuses to start the merge (an untracked file it
+#       would overwrite), sync fails with git's message and commits nothing
+#       (probes p3, p3b)
+#   S3  --rebase: two branch commits that change a protected file the target
+#       also changed replay; the provisional re-sign carries forward; one
+#       re-sign commit with an Integrity-resigned: line; verify --strict
+#       passes (probe p4)
+#   S4  merge: a re-sign commit names the file in Integrity-resigned:
+#   S5  line endings: with eol=crlf (checkout form differs from the blob),
+#       a merged file signed on one side is matched, one signed on both sides
+#       is re-signed; verify --strict passes (review finding 5)
+#   S6  a protected file only in the work tree (never git-added) takes no
+#       part: sync merges, and the file stays unsigned (probe r12)
+#   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
+#       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
+#       22 s; now about 1 s and 3 s): sync reads each revision with one git
+#       process, not one per path
+#
+# Runs the rebar binary under test (lib.sh: REBAR_TEST_BIN).
+set -uo pipefail
+
+. "$(dirname "$0")/lib.sh"
+rebar_tmpdir sync-settle
+
+failures=0
+check() { # check NAME CMD... : run CMD, report NAME
+  if "${@:2}"; then ok "$1"; else echo "FAIL: $1" >&2; failures=$((failures + 1)); fi
+}
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com \
+  GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+contract() { # contract FILE ID
+  printf '# CONTRACT:%s\n\n## Purpose\n\nThe %s contract.\n\n## Top\n\ntop\n\n## Middle\n\n1\n2\n3\n4\n\n## Bottom\n\nbottom\n' "$2" "$2" > "$1"
+}
+
+# repo DIR [SETUP]: main with contracts A B C D and a test, committed with
+# rebar; SETUP runs in DIR after the files are written, before rebar init.
+repo() {
+  local dir="$1" setup="${2:-:}"
+  mkdir -p "$dir/architecture" "$dir/scripts" "$dir/tests"
+  (
+    cd "$dir" || exit 1
+    g init -q -b main
+    printf '#!/bin/sh\nexit 0\n' > scripts/pre-commit.sh && chmod +x scripts/pre-commit.sh
+    for c in A B C D; do contract "architecture/CONTRACT-$c.1.0.md" "$c.1.0"; done
+    printf 'def test_x():\n    assert True\n' > tests/test_x.py
+    eval "$setup"
+    "$REBAR" init >/dev/null 2>&1 || exit 1
+    rm -f scripts/ci-check.sh
+    "$REBAR" run compute-registry >/dev/null 2>&1
+    g add -A && g commit -q -m base || exit 1
+  ) || fail "building the repo in $dir"
+}
+rbin() { local d="$1"; shift; ( cd "$d" && "$REBAR" "$@" ) 2>&1; }
+edit_top() { sed 's/^top$/top edited/' "$1" > "$1.new" && mv "$1.new" "$1"; }
+edit_bottom() { sed 's/^bottom$/bottom edited/' "$1" > "$1.new" && mv "$1.new" "$1"; }
+merge_head() { [ -e "$(g -C "$1" rev-parse --git-path MERGE_HEAD | sed "s#^\.git#$1/.git#")" ]; }
+
+# --- S1: no entry on any side, changed by the target with plain git -----------
+R="$TMP/noentry"
+repo "$R"
+(
+  cd "$R" || exit 1
+  printf 'def test_y():\n    assert 1\n    assert 2\n' > tests/test_y.py
+  g add tests/test_y.py && g commit -q -m "add test_y without rebar"
+  g checkout -q -b evil
+  printf 'def test_y():\n    pass\n' > tests/test_y.py && g commit -q -am "gut test_y (plain git)"
+  g checkout -q main && g checkout -q -b feat
+  edit_top architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m B architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+) || fail "S1 setup"
+before=$(g -C "$R" rev-parse HEAD)
+out=$(rbin "$R" sync evil); code=$?
+check "S1: rebar sync fails" [ "$code" -ne 0 ]
+check "S1: it names tests/test_y.py as needing a human" contains "$out" -F "tests/test_y.py — protected file with no entry"
+check "S1: no commit was made" [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]
+check "S1: the gutted test is not signed" eval '! grep -q test_y.py "$R/.rebar/integrity.json"'
+
+# --- S2: git refuses to start the merge -----------------------------------------
+R="$TMP/refused"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b other
+  echo x > notes.txt && g add notes.txt
+  edit_top architecture/CONTRACT-C.1.0.md
+  "$REBAR" commit -m "C + notes" architecture/CONTRACT-C.1.0.md notes.txt >/dev/null 2>&1
+  g checkout -q main && g checkout -q -b feat
+  edit_top architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m B architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+  echo local > notes.txt # untracked; git merge would overwrite it
+) || fail "S2 setup"
+before=$(g -C "$R" rev-parse HEAD)
+out=$(rbin "$R" sync other); code=$?
+check "S2: rebar sync fails" [ "$code" -ne 0 ]
+check "S2: it shows git's reason" contains "$out" -F "would be overwritten by merge"
+check "S2: it says nothing was merged" contains "$out" -F "nothing was merged or committed"
+check "S2: no commit was made" [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]
+check "S2: no merge in progress" eval '! merge_head "$R"'
+
+# --- S3: --rebase, two branch commits on a file the target changed --------------
+R="$TMP/rebase2"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c1 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  sed 's/^2$/two/' architecture/CONTRACT-C.1.0.md > t && mv t architecture/CONTRACT-C.1.0.md
+  "$REBAR" commit -m c2 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m cmain architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+) || fail "S3 setup"
+out=$(rbin "$R" sync main --rebase); code=$?
+check "S3: rebar sync --rebase succeeds" [ "$code" -eq 0 ]
+check "S3: both commits replayed on main" \
+  eval '[ "$(g -C "$R" log --format=%s main..feat | sed -n "2,3p" | tr "\n" " ")" = "c2 c1 " ]'
+check "S3: the re-sign commit names C in Integrity-resigned:" \
+  contains "$(g -C "$R" log -1 --format=%B)" -F "Integrity-resigned: architecture/CONTRACT-C.1.0.md"
+check "S3: C holds both changes" eval 'grep -q "top edited" "$R/architecture/CONTRACT-C.1.0.md" && grep -q "bottom edited" "$R/architecture/CONTRACT-C.1.0.md" && grep -q "^two$" "$R/architecture/CONTRACT-C.1.0.md"'
+check "S3: verify --strict passes" eval 'rbin "$R" verify --strict >/dev/null'
+check "S3: the temporary worktree is gone" [ "$(g -C "$R" worktree list | wc -l | tr -d ' ')" = 1 ]
+
+# --- S4: merge re-sign names the file --------------------------------------------
+R="$TMP/mergeresign"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c1 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m cmain architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+) || fail "S4 setup"
+out=$(rbin "$R" sync main); code=$?
+check "S4: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S4: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
+check "S4: the merge commit names C in Integrity-resigned:" \
+  contains "$(g -C "$R" log -1 --format=%B)" -F "Integrity-resigned: architecture/CONTRACT-C.1.0.md"
+check "S4: verify --strict passes" eval 'rbin "$R" verify --strict >/dev/null'
+
+# --- S5: eol=crlf ------------------------------------------------------------------
+R="$TMP/crlf"
+# The contracts are written in checkout form (CRLF) before rebar init signs
+# them; git stores them with LF.
+repo "$R" 'printf "architecture/*.md text eol=crlf\n" > .gitattributes
+  for f in architecture/CONTRACT-?.1.0.md; do sed "s/\$/$(printf "\r")/" "$f" > "$f.new" && mv "$f.new" "$f"; done'
+edit_top() { sed "s/^top$(printf '\r')\$/top edited$(printf '\r')/" "$1" > "$1.new" && mv "$1.new" "$1"; }
+edit_bottom() { sed "s/^bottom$(printf '\r')\$/bottom edited$(printf '\r')/" "$1" > "$1.new" && mv "$1.new" "$1"; }
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c1 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m cmain architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  edit_top architecture/CONTRACT-D.1.0.md && "$REBAR" commit -m dmain architecture/CONTRACT-D.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+) || fail "S5 setup"
+check "S5: fixture: the work tree has CRLF, the blob LF" \
+  eval 'grep -q $'"'"'\r'"'"' "$R/architecture/CONTRACT-C.1.0.md" && ! g -C "$R" cat-file blob HEAD:architecture/CONTRACT-C.1.0.md | grep -q $'"'"'\r'"'"''
+check "S5: fixture: verify --strict passes before the sync" eval 'rbin "$R" verify --strict >/dev/null'
+out=$(rbin "$R" sync main); code=$?
+check "S5: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S5: C (signed on both sides) is re-signed" contains "$out" -F "architecture/CONTRACT-C.1.0.md"
+check "S5: D (signed on main) is matched, not re-signed" \
+  eval '! contains "$(g -C "$R" log -1 --format=%B)" -F "CONTRACT-D.1.0.md"'
+check "S5: verify --strict passes" eval 'rbin "$R" verify --strict >/dev/null'
+check "S5: the merged C holds both edits" \
+  eval 'grep -q "top edited" "$R/architecture/CONTRACT-C.1.0.md" && grep -q "bottom edited" "$R/architecture/CONTRACT-C.1.0.md"'
+
+edit_top() { sed 's/^top$/top edited/' "$1" > "$1.new" && mv "$1.new" "$1"; }
+edit_bottom() { sed 's/^bottom$/bottom edited/' "$1" > "$1.new" && mv "$1.new" "$1"; }
+
+# --- S6: a protected file only in the work tree -----------------------------------
+R="$TMP/worktreeonly"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m B architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m C architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+  printf 'def test_wip():\n    assert True\n' > tests/test_wip.py # never git-added
+) || fail "S6 setup"
+out=$(rbin "$R" sync main); code=$?
+check "S6: rebar sync succeeds" [ "$code" -eq 0 ]
+check "S6: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
+check "S6: the work-tree-only file is not signed or committed" \
+  eval '! grep -q test_wip.py "$R/.rebar/integrity.json" && [ -z "$(g -C "$R" ls-files tests/test_wip.py)" ]'
+
+# --- S7: perf smoke ------------------------------------------------------------------
+R="$TMP/perf"
+repo "$R"
+(
+  cd "$R" || exit 1
+  for i in $(seq 1 2000); do printf 'def test_%s():\n    assert True\n' "$i" > "tests/test_$i.py"; done
+  g add tests && "$REBAR" commit -m many >/dev/null 2>&1
+  g checkout -q -b feat
+  for i in 1 2 3 4 5; do echo "# f$i" >> "tests/test_$i.py"; "$REBAR" commit -m "f$i" "tests/test_$i.py" >/dev/null 2>&1; done
+  g checkout -q main
+  for i in 10 11; do echo "# m" >> "tests/test_$i.py"; "$REBAR" commit -m "m$i" "tests/test_$i.py" >/dev/null 2>&1; done
+  g checkout -q feat && g branch feat2
+) || fail "S7 setup"
+t0=$(date +%s); rbin "$R" sync main >/dev/null; code=$?; t1=$(date +%s)
+check "S7: merge sync of 2,000 files succeeds" [ "$code" -eq 0 ]
+check "S7: ... in under 20 s (took $((t1 - t0)) s)" [ $((t1 - t0)) -lt 20 ]
+g -C "$R" checkout -q feat2
+t0=$(date +%s); rbin "$R" sync main --rebase >/dev/null; code=$?; t1=$(date +%s)
+check "S7: --rebase of 5 commits over 2,000 files succeeds" [ "$code" -eq 0 ]
+check "S7: ... in under 60 s (took $((t1 - t0)) s)" [ $((t1 - t0)) -lt 60 ]
+
+[ "$failures" -eq 0 ] || fail "$failures check(s) failed"
+ok "sync-settle: all checks passed"
