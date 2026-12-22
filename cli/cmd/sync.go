@@ -447,9 +447,22 @@ func syncByRebase(root, target, targetRev string) error {
 	for i, c := range commits {
 		short := shortRev(root, c)
 		subject := gitx.Subst(root, "log", "-1", "--format=%s", c)
-		git(tmp, "cherry-pick", "--no-commit", c)
+		pickOut, pickCode := git(tmp, "cherry-pick", "--no-commit", c)
+		if pickCode != 0 {
+			// A conflict leaves unmerged paths for settle to report. A
+			// failure without any (git refused to apply the commit) must
+			// not read as "nothing to replay": that dropped the commit.
+			if u, _ := gitx.Run(tmp, nil, "ls-files", "-u"); strings.TrimSpace(u) == "" {
+				git(tmp, "cherry-pick", "--quit")
+				return fmt.Errorf("replaying %s %q: git cherry-pick failed:\n%s(%s unchanged)", short, subject, pickOut, branch)
+			}
+		}
 		head := gitx.Subst(tmp, "rev-parse", "HEAD")
 		res, other, err := settle(tmp, c+"^", head, c, assumed, target+" with the commits replayed so far", "your commit "+short)
+		// settle regenerates the registry; in the replay worktree an
+		// uncommitted copy is only in the way (a later commit that adds
+		// the file would not apply over it).
+		dropUntrackedRegistry(tmp)
 		if err != nil {
 			git(tmp, "cherry-pick", "--quit")
 			return fmt.Errorf("%w (%s unchanged)", err, branch)
@@ -514,6 +527,15 @@ func syncByRebase(root, target, targetRev string) error {
 		}
 	}
 	return reportVerify(root)
+}
+
+// dropUntrackedRegistry removes the registry settle generated in the replay
+// worktree at root when git does not track it.
+func dropUntrackedRegistry(root string) {
+	registry := filepath.ToSlash(filepath.Join(config.ContractsDirFor(root), "CONTRACT-REGISTRY.md"))
+	if out, _ := gitx.Run(root, nil, "ls-files", "--", registry); strings.TrimSpace(out) == "" {
+		os.Remove(filepath.Join(root, filepath.FromSlash(registry)))
+	}
 }
 
 func entryFor(root, p string) *integrity.FileEntry {

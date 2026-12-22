@@ -39,6 +39,10 @@
 #   S15 each side's manifest is read with that side's own .rebarrc: theirs
 #       moves contracts_dir so a path ours filed as a test becomes a
 #       contract; sync merges and the result verifies
+#   S16 --rebase never drops a commit: with the registry neither committed
+#       nor gitignored, a branch commit that adds it replays (the replay
+#       worktree's generated copy used to make git refuse the commit, and
+#       sync reported it "already in" the target and dropped it)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -373,6 +377,27 @@ check "S15: rebar sync succeeds" [ "$code" -eq 0 ]
 check "S15: z is filed as a contract, as the merged config says" \
   eval 'grep -q "\"path\":\"src/contracts/CONTRACT-z.spec.md\",\"category\":\"contracts\"" "$R/.rebar/integrity.json"'
 check "S15: verify --strict passes" eval 'rbin "$R" verify --strict >/dev/null'
+
+# --- S16: --rebase keeps a commit that adds the uncommitted registry -------------
+R="$TMP/rebasekeep"
+repo "$R"
+(
+  cd "$R" || exit 1
+  grep -v CONTRACT-REGISTRY .gitignore > .gitignore.new && mv .gitignore.new .gitignore
+  g commit -q -am "stop ignoring the registry"
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m c1 architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+  "$REBAR" run compute-registry >/dev/null 2>&1
+  g add architecture/CONTRACT-REGISTRY.md && g commit -q -m "c2 commit the registry"
+  g checkout -q main
+  echo z > z.txt && g add z.txt && g commit -q -m "main z"
+  g checkout -q feat
+) || fail "S16 setup"
+out=$(rbin "$R" sync main --rebase); code=$?
+check "S16: rebar sync --rebase succeeds" [ "$code" -eq 0 ]
+check "S16: no commit is reported as skipped" eval '! contains "$out" -F skipped'
+check "S16: both commits replayed on main" \
+  eval '[ "$(g -C "$R" log --format=%s main..feat | tr "\n" " ")" = "c2 commit the registry c1 " ]'
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"
