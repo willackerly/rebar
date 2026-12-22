@@ -231,7 +231,7 @@ const manifestRel = ".rebar/integrity.json"
 // settle resolves the manifest and the registry in the merged index and work
 // tree at root, stages them, and returns the resolution and the conflicted
 // paths that are not protected.
-func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string) (*integrity.SyncResolution, []string, error) {
+func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string, oursLabel, theirsLabel string) (*integrity.SyncResolution, []string, error) {
 	registry := filepath.ToSlash(filepath.Join(config.ContractsDirFor(root), "CONTRACT-REGISTRY.md"))
 
 	// The registry is derived: regenerate it from the merged contracts.
@@ -260,11 +260,12 @@ func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string)
 	if err != nil {
 		return nil, nil, err
 	}
-	ours.Assumed = assumed
+	ours.Assumed, ours.Label = assumed, oursLabel
 	theirs, err := side(root, theirsRev, h)
 	if err != nil {
 		return nil, nil, err
 	}
+	theirs.Label = theirsLabel
 	// The merged content: git just wrote it to the clean work tree, so
 	// hashing the file is the checkout form, fast. A path flagged
 	// assume-unchanged or skip-worktree may hide an edit there: hash its
@@ -338,7 +339,7 @@ func syncByMerge(root, target, targetRev string) error {
 		// overwrite) and changed nothing; there is nothing to settle.
 		return fmt.Errorf("git merge did not start (exit %d); nothing was merged or committed. Fix what git reports above and rerun rebar sync", code)
 	}
-	res, other, err := settle(root, baseRev, oursRev, targetRev, nil)
+	res, other, err := settle(root, baseRev, oursRev, targetRev, nil, "ours (HEAD)", "theirs ("+target+")")
 	if err != nil {
 		return fmt.Errorf("%w\n(the merge is left in progress: git merge --abort to undo it)", err)
 	}
@@ -409,7 +410,7 @@ func syncByRebase(root, target, targetRev string) error {
 		subject := gitx.Subst(root, "log", "-1", "--format=%s", c)
 		git(tmp, "cherry-pick", "--no-commit", c)
 		head := gitx.Subst(tmp, "rev-parse", "HEAD")
-		res, other, err := settle(tmp, c+"^", head, c, assumed)
+		res, other, err := settle(tmp, c+"^", head, c, assumed, target+" with the commits replayed so far", "your commit "+short)
 		if err != nil {
 			git(tmp, "cherry-pick", "--quit")
 			return fmt.Errorf("%w (%s unchanged)", err, branch)
@@ -417,8 +418,10 @@ func syncByRebase(root, target, targetRev string) error {
 		if len(res.Human) > 0 || len(other) > 0 {
 			git(tmp, "cherry-pick", "--quit")
 			reportProblems(res, other, fmt.Sprintf(" replaying %s %q (%d/%d)", short, subject, i+1, len(commits)))
-			fmt.Printf("\n%s is unchanged. Fix the files above on %s, or rebase by hand (git rebase),\n", branch, branch)
-			fmt.Println("then run rebar verify and sign what you reviewed with rebar commit.")
+			fmt.Printf("\n%s is unchanged. --rebase judges each commit on its own: a commit that\n", branch)
+			fmt.Println("changes a protected file without signing it stops the replay even if a later")
+			fmt.Printf("commit signs it. Merge instead (rebar sync %s), squash the commits, or fix\n", target)
+			fmt.Printf("the files above on %s; then rebar verify, and sign what you reviewed with rebar commit.\n", branch)
 			return fmt.Errorf("sync stopped: %d protected file(s) need a human, %d other conflict(s)", len(res.Human), len(other))
 		}
 		for _, p := range res.Resign {

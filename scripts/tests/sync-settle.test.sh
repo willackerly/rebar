@@ -30,6 +30,9 @@
 #       not re-signed and gets no Integrity-resigned: line (probe T9b)
 #   S12 NEGATIVE: a pre-commit hook that rewrites a file sync approved, during
 #       sync's commit, does not get the rewrite signed: the commit refuses
+#   S13 --rebase stopping on the branch's own unsigned commit (a later
+#       commit signs it) says "your commit <sha>", not "theirs", and points
+#       at merge mode, which succeeds (probe t_rebase.sh T3)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -304,6 +307,27 @@ out=$(cd "$R" && REBAR_TEST_EVIL=1 "$REBAR" sync other 2>&1); code=$?
 check "S12: rebar sync fails" [ "$code" -ne 0 ]
 check "S12: it refuses to sign the rewritten file" contains "$out" -F "no longer has the content rebar sync approved"
 check "S12: no commit was made" [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]
+
+# --- S13: rebase message for the branch's own unsigned commit ----------------------
+R="$TMP/ownunsigned"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-C.1.0.md && g commit -q -am "c1 unsigned"
+  sed 's/^2$/two/' architecture/CONTRACT-C.1.0.md > t && mv t architecture/CONTRACT-C.1.0.md
+  "$REBAR" commit -m c2 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_bottom architecture/CONTRACT-B.1.0.md && "$REBAR" commit -m bmain architecture/CONTRACT-B.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+) || fail "S13 setup"
+c1=$(g -C "$R" rev-parse --short feat~1)
+out=$(rbin "$R" sync main --rebase); code=$?
+check "S13: --rebase stops" [ "$code" -ne 0 ]
+check "S13: it blames your commit, by sha" contains "$out" -F "your commit $c1 changed it without signing it"
+check "S13: it does not say theirs" eval '! contains "$out" -F "theirs"'
+check "S13: it points at merge mode" contains "$out" -F "Merge instead (rebar sync main)"
+check "S13: merge mode succeeds" eval 'rbin "$R" sync main >/dev/null'
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"

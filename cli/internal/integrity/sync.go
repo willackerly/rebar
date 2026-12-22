@@ -54,6 +54,16 @@ type SyncSide struct {
 	// versions only once, after the replay, so a later replayed commit sees
 	// the provisional content as signed (path → its sha256).
 	Assumed map[string]string
+	// Label names the side in messages ("theirs (main)", "your commit
+	// 1a2b3c4"); empty means "ours" or "theirs".
+	Label string
+}
+
+func (s SyncSide) label(def string) string {
+	if s.Label != "" {
+		return s.Label
+	}
+	return def
 }
 
 // Problem is a protected file sync will not sign.
@@ -259,9 +269,9 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 				put(cat, p, eO)
 			}
 		case inB && !theirs.signed(p):
-			human(p, "theirs changed it without signing it (its entry does not match its content)")
+			human(p, theirs.label("theirs")+" changed it without signing it (its entry does not match its content)")
 		case inA && !ours.signed(p):
-			human(p, "ours has a change that was never signed (its entry does not match HEAD); see rebar verify")
+			human(p, ours.label("ours")+" has a change that was never signed (its entry does not match its content); see rebar verify")
 		default:
 			human(p, "the merged content matches no signed version")
 		}

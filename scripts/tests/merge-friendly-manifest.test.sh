@@ -154,7 +154,7 @@ same_file_branches "$R5"
 before="$(cd "$R5" && g rev-parse HEAD)"
 out="$(rbin "$R5" sync fa)"; code=$?
 check "T5: rebar sync fails" eval '[ $code -ne 0 ]'
-check "T5: it names D as needing a human" contains "$out" -E '✗ architecture/CONTRACT-D.1.0.md — theirs changed it without signing'
+check "T5: it names D as needing a human" contains "$out" -E '✗ architecture/CONTRACT-D.1.0.md — theirs \([^)]*\) changed it without signing'
 check "T5: no commit was made" eval '[ "$(cd "$R5" && g rev-parse HEAD)" = "$before" ]'
 check "T5: verify --strict fails on D" \
   eval '! (cd "$R5" && "$REBAR" verify --strict >/dev/null 2>&1) && contains "$(rbin "$R5" verify)" -E "✗ CONTRACT-D.1.0.md +MODIFIED"'
