@@ -317,11 +317,30 @@ the commit message. [contract-supersession.md](practices/contract-supersession.m
 keeps old versions on disk, marked `SUPERSEDED BY:`, rather than deleting
 them.
 
-### "`.rebar/integrity.json` conflicts during a rebase"
-Take either side (`git checkout --theirs .rebar/integrity.json` or
-`--ours`), `git add` it and continue the rebase. When the rebase is done, run
-`rebar verify` and apply the fixes it prints (above). Don't merge hashes by
+### "`.rebar/integrity.json` conflicts during a merge or rebase"
+**Rebar 5 (schema 2.0):** only real overlaps conflict. Either both branches
+changed the same protected file, or both added entries in the same gap. Abort
+(`git merge --abort` / `git rebase --abort`) and let rebar settle it:
+
+```bash
+rebar sync main            # merge; or: rebar sync main --rebase
+```
+
+`rebar sync` keeps the entry whose hash matches each merged file. It re-signs
+a file only when git merged two versions that each side had signed. It lists
+anything else (an edit made without `rebar commit`, a content conflict) and
+signs none of it. Review those files, then `rebar commit` them.
+
+**Rebar 4 manifest (schema 1.0), or without sync:** take either side
+(`git checkout --theirs .rebar/integrity.json` or `--ours`), `git add` it and
+continue. When you're done, run `rebar verify` and apply the fixes it prints
+(above): re-sign MODIFIED files, and track files it lists as Untracked
+(taking one side drops entries the other side added). Don't merge hashes by
 hand. See [busy-repos.md](practices/busy-repos.md#what-still-conflicts).
+
+### "`rebar verify`: parsing manifest: invalid character '{' after top-level value"
+A rebar 4 CLI is reading a schema 2.0 manifest (one JSON object per line).
+Upgrade that machine or CI image to rebar 5.
 
 ---
 

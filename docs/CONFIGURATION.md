@@ -115,6 +115,7 @@ Settings for `compute-registry`, which generates
 
 | Key | Default | Meaning |
 |-----|---------|---------|
+| `registry_committed` | `false` (env `REBAR_REGISTRY_COMMITTED`; rebar 5) | `false`: the registry is generated, not committed. It's gitignored, `rebar check` generates it before the checks that read it, and `compute-registry --check` refreshes a stale local copy. `true`: commit it so it can be browsed on the forge. `--check` then fails when it's missing or stale. Either way it's derived, not protected: it has no manifest entry. `rebar migrate-manifest` stops committing it. |
 | `registry_impl_counts` | `false` (env `REBAR_REGISTRY_IMPL_COUNTS`) | `true` adds the Impl Files column and the Contract Health section. They change with almost every code change, which is why they are off by default ([practices/busy-repos.md](../practices/busy-repos.md)). |
 | `registry_impl_globs` | `*.go *.ts *.tsx *.js *.py *.rs *.java *.rb *.jsx *.sh bin/` | The files where `CONTRACT:` headers are counted, when counts are on. |
 | `registry_exclude_dirs` | `node_modules vendor dist` | Directory names left out of those counts. |

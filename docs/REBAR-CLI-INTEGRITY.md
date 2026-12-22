@@ -53,6 +53,8 @@ rebar check                         # Run steward + CI checks
 rebar commit [files]                # Enforced commit — no --no-verify, integrity updated
 rebar push                          # Pre-push checks, then push
 rebar diff                          # Show what changed since last verified state
+rebar sync <branch> [--rebase]      # Merge/rebase, settle the manifest, re-sign only what both sides signed
+rebar migrate-manifest              # One-time move to schema 2.0 + uncommitted registry
 
 rebar ask <agent> "<question>"      # Query an agent (read-only)
 rebar ask -w <agent> "<question>"   # Query with write access
@@ -106,47 +108,38 @@ freely. The integrity system protects the *methodology*, not the product.
 
 ### Manifest Structure
 
-```json
-{
-  "schema_version": "1.0",
-  "generated_at": "2026-03-27T14:00:00Z",
-  "generated_by": "rebar init",
-  "repo_id": "a1b2c3d4-...",
-  "repo_salt": "hex-encoded-random-256-bit",
-  "checksums": {
-    "enforcement": {
-      "rebar run steward": {
-        "sha256": "abcdef...",
-        "role": "steward",
-        "role_hmac": "123456...",
-        "modified_at": "2026-03-27T14:00:00Z"
-      }
-    },
-    "contracts": {
-      "architecture/CONTRACT-S1-AUTH.2.1.md": {
-        "sha256": "abcdef...",
-        "role": "architect",
-        "role_hmac": "789abc...",
-        "modified_at": "2026-03-27T13:00:00Z"
-      }
-    },
-    "tests": {
-      "tests/auth.test.ts": {
-        "sha256": "abcdef...",
-        "role": "tester",
-        "role_hmac": "def012...",
-        "assertion_count": 47,
-        "modified_at": "2026-03-27T12:00:00Z"
-      }
-    }
-  }
-}
+Schema 2.0 (rebar 5): one JSON object per line. A header line, then one line
+per protected file, sorted by path, with a blank line between lines:
+
+```
+{"schema_version":"2.0","repo_id":"a1b2c3d4-...","generated_at":"2026-03-27T14:00:00Z","generated_by":"rebar init"}
+
+{"path":"architecture/CONTRACT-S1-AUTH.2.1.md","category":"contracts","sha256":"abcdef...","role":"architect","role_hmac":"789abc..."}
+
+{"path":"scripts/pre-commit.sh","category":"enforcement","sha256":"abcdef...","role":"steward","role_hmac":"123456..."}
+
+{"path":"tests/auth.test.ts","category":"tests","sha256":"abcdef...","role":"tester","role_hmac":"def012...","assertion_count":47}
 ```
 
-`generated_at` and `generated_by` record when and how the manifest was
-created. They are written once by `rebar init` and never restamped, so commits
-on different branches change only the entries of the files they touch and
-merge cleanly. See `practices/busy-repos.md`.
+The layout is what lets plain git merge it, forge merge buttons included. A
+commit changes only the lines of the files it signs. The blank line keeps
+edits to neighbouring entries from touching, and git conflicts only on
+changes that touch. Two branches that change the same file's entry conflict on
+that one line. Two branches that add entries in the same gap (both appending
+at the end, say) also conflict there. `rebar sync <branch>` settles both. The
+header is written once by `rebar init`. Entries carry no timestamp, and the
+ratchet floors are derived from the entries. The file is a stream of JSON
+values, so read it with `jq -s . .rebar/integrity.json`, not a
+single-document parser.
+
+Schema 1.0 (rebar 4) was one indented document with a `modified_at` per
+entry. rebar 5 reads it and writes 2.0 whenever it saves the manifest.
+`rebar migrate-manifest` does the move in one commit. See
+`practices/busy-repos.md` and `feedback/2026-12-22-merge-friendly-manifest-and-sync.md`.
+
+The contract registry (`CONTRACT-REGISTRY.md`) has no entry. It is derived
+from the contracts, and `compute-registry --check` (run by `rebar verify` and
+`rebar check`) checks it instead.
 
 ### Role Salts
 
