@@ -1,8 +1,6 @@
 package integrity
 
 import (
-	"os"
-	"path/filepath"
 	"sort"
 )
 
@@ -14,10 +12,10 @@ import (
 // Which files take part is decided from git, not the disk: the protected
 // paths (ClassifyPath) of the merged index, plus every path any side's
 // manifest lists. A file only present in the work tree (never added) is left
-// to `rebar verify`. The merged content of a path is hashed from the work
-// tree, where git wrote it in checkout form (line endings, smudge filters),
-// the same form `rebar commit` hashes; a side's content is hashed in checkout
-// form too (git cat-file --filters).
+// to `rebar verify`. The merged content of a path is hashed from its merged
+// index blob in checkout form (line endings, smudge filters; git cat-file
+// --filters), the form `rebar commit` hashes from the work tree; each side's
+// content is hashed the same way.
 //
 // For a protected file P with merged content M:
 //
@@ -108,7 +106,14 @@ func (s SyncSide) signed(p string) bool {
 // ResolveSync resolves the manifest for the merge in repoRoot. merged maps
 // the paths of the merged index (stage 0) to their blob; conflicted holds
 // the paths git left unmerged.
-func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string]string, conflicted map[string]bool) (*SyncResolution, error) {
+//
+// hashMerged hashes a merged path's blob in checkout form; nil means
+// ours.Hash. (rebar sync hashes the work-tree file where git wrote the
+// merged blob, and the blob itself where the work tree may hide an edit.)
+func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string]string, conflicted map[string]bool, hashMerged func(path, blob string) (string, bool)) (*SyncResolution, error) {
+	if hashMerged == nil {
+		hashMerged = ours.Hash
+	}
 	out := &Manifest{Checksums: map[string]map[string]FileEntry{
 		CategoryEnforcement: {}, CategoryContracts: {}, CategoryTests: {},
 	}}
@@ -209,13 +214,12 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 			}
 			continue
 		}
-		m, err := HashFile(filepath.Join(repoRoot, filepath.FromSlash(p)))
-		if err != nil {
-			if os.IsNotExist(err) {
-				human(p, "in the merged index but not in the work tree")
-				continue
-			}
-			return nil, err
+		// The merged content, in checkout form, from the merged index (not
+		// the work tree: an edit hidden by assume-unchanged must not count).
+		m, ok := hashMerged(p, blobM)
+		if !ok {
+			human(p, "its merged content could not be read from git")
+			continue
 		}
 		switch {
 		case inManA && eA.SHA256 == m:
@@ -244,7 +248,9 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 				continue // untracked on our side and unchanged by the merge: verify reports it
 			}
 			human(p, "protected file with no entry on any side, changed by the merge (never signed)")
-		case inA && inB && ours.signed(p) && theirs.signed(p):
+		case inA && inB && (base.Blobs[p] != blobA || base.Blobs[p] != theirs.Blobs[p]) && ours.signed(p) && theirs.signed(p):
+			// (a side must have changed P: if neither did, M is the base's
+			// content and a mismatch is not something this merge made)
 			res.Resign = append(res.Resign, p)
 			res.ResignTo[p] = m
 			res.Allowed[p] = true

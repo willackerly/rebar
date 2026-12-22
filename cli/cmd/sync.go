@@ -151,6 +151,23 @@ func indexState(root string) (merged map[string]string, conflicted map[string]bo
 	return merged, conflicted, uniqueSorted(links)
 }
 
+// hiddenPaths are the index paths flagged assume-unchanged or
+// skip-worktree: their work-tree file need not match the index.
+func hiddenPaths(root string) map[string]bool {
+	out, _ := gitx.Run(root, nil, "ls-files", "-v", "-z")
+	hidden := map[string]bool{}
+	for _, rec := range splitNul(out) {
+		tag, p, ok := strings.Cut(rec, " ")
+		if !ok || tag == "" {
+			continue
+		}
+		if tag == "S" || (tag[0] >= 'a' && tag[0] <= 'z') {
+			hidden[p] = true
+		}
+	}
+	return hidden
+}
+
 // blobHasher hashes blobs in checkout form (git cat-file --filters), the
 // form rebar commit hashes from the work tree, memoized by blob and path.
 type blobHasher struct {
@@ -248,7 +265,19 @@ func settle(root, baseRev, oursRev, theirsRev string, assumed map[string]string)
 	if err != nil {
 		return nil, nil, err
 	}
-	res, err := integrity.ResolveSync(root, base, ours, theirs, merged, conflicted)
+	// The merged content: git just wrote it to the clean work tree, so
+	// hashing the file is the checkout form, fast. A path flagged
+	// assume-unchanged or skip-worktree may hide an edit there: hash its
+	// blob instead.
+	hidden := hiddenPaths(root)
+	hashMerged := func(p, blob string) (string, bool) {
+		if hidden[p] {
+			return h.hash(p, blob)
+		}
+		sha, err := integrity.HashFile(filepath.Join(root, filepath.FromSlash(p)))
+		return sha, err == nil
+	}
+	res, err := integrity.ResolveSync(root, base, ours, theirs, merged, conflicted, hashMerged)
 	if err != nil {
 		return nil, nil, err
 	}

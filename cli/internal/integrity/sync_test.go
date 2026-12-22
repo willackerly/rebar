@@ -55,7 +55,7 @@ func TestResolveSyncClasses(t *testing.T) {
 	theirs := fakeSide(map[string]string{matched: "m2", merged: "g-theirs", unsigned: "u2", conflict: "k-theirs", noEntry: "n2", idle: "i1"},
 		map[string]string{matched: "m2", merged: "g-theirs", unsigned: "u1", conflict: "k-theirs"})
 
-	res, err := ResolveSync(root, base, ours, theirs, mergedIndex, map[string]bool{conflict: true})
+	res, err := ResolveSync(root, base, ours, theirs, mergedIndex, map[string]bool{conflict: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

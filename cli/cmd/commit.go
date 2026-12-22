@@ -263,6 +263,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	updated := 0
+	changedEntry := map[string]bool{}
 	for _, file := range staged {
 		cat, isProtected := protectedSet[file]
 		if !isProtected {
@@ -283,6 +284,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		put(cat, file, entry)
+		changedEntry[file] = true
 		updated++
 	}
 
@@ -302,6 +304,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		put(cat, file, entry)
+		changedEntry[file] = true
 		if ok {
 			refreshed = append(refreshed, file)
 		} else {
@@ -355,7 +358,7 @@ func runCommit(cmd *cobra.Command, args []string) error {
 
 	// 7. Commit. Re-signed and pruned entries are named in the message, so
 	// a manifest-only commit says what it changed and why in `git log`.
-	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered, commitResigned...))
+	gitCommit := exec.Command("git", "-C", cfg.RepoRoot, "commit", "-m", integrityMessage(commitMessage, added, refreshed, prune, lowered, resignedHere(changedEntry)...))
 	gitCommit.Stdout = os.Stdout
 	gitCommit.Stderr = os.Stderr
 	if err := gitCommit.Run(); err != nil {
@@ -598,4 +601,17 @@ func pruneStagedDeletions(manifest *integrity.Manifest, repoRoot string) int {
 		}
 	}
 	return pruned
+}
+
+// resignedHere returns the files sync asked to name as re-signed whose entry
+// this commit actually changed: a trailer never names a file the commit did
+// not re-sign.
+func resignedHere(changedEntry map[string]bool) []string {
+	var out []string
+	for _, p := range commitResigned {
+		if changedEntry[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }

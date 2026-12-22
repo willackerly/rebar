@@ -26,6 +26,8 @@
 #       entry, as a contract; verify --strict passes after init (probe T11)
 #   S10 a submodule at a test-like path (tests/test_sub) takes no part: a
 #       branch that bumps it syncs (probe T13)
+#   S11 an edit hidden by assume-unchanged on a file neither side touched is
+#       not re-signed and gets no Integrity-resigned: line (probe T9b)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -262,6 +264,26 @@ repo "$R"
 out=$(rbin "$R" sync other); code=$?
 check "S10: rebar sync succeeds" [ "$code" -eq 0 ]
 check "S10: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
+
+# --- S11: assume-unchanged edit on an untouched file -------------------------------
+R="$TMP/assumeunchanged"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b other
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main && g checkout -q -b feat
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c2 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g update-index --assume-unchanged tests/test_x.py
+  printf 'def test_x():\n    assert True or "gutted"\n' > tests/test_x.py
+) || fail "S11 setup"
+entry_before="$(grep test_x.py "$R/.rebar/integrity.json")"
+rbin "$R" sync other >/dev/null
+msg="$(g -C "$R" log -1 --format=%B)"
+check "S11: the merge re-signs C (Integrity-resigned: C)" contains "$msg" -F "Integrity-resigned: architecture/CONTRACT-C.1.0.md"
+check "S11: no Integrity-resigned: line for tests/test_x.py" eval '! contains "$msg" -F "tests/test_x.py"'
+check "S11: the test's committed entry is unchanged" \
+  eval '[ "$(g -C "$R" show HEAD:.rebar/integrity.json | grep test_x.py)" = "$entry_before" ]'
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"
