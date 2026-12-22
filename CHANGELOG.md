@@ -53,7 +53,10 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
   and not signed, and the commit sync makes refuses to sign any protected
   file it did not approve. Decisions come from the merged index and each
   side's tree, hashed in checkout form. `--rebase` replays in a temporary
-  worktree with git hooks disabled for the replayed commits.
+  worktree with git hooks disabled for the replayed commits, and stops on a
+  branch commit that changes a protected file without signing it even if a
+  later commit signs it (merge mode judges the tips). sync exits non-zero
+  when the verify it runs after committing fails. Submodules take no part.
 - **`rebar migrate-manifest`.** One commit: schema 2.0, registry entry
   dropped, registry untracked and gitignored.
 - **`rebar commit`** keeps the entry of a staged file that already records
@@ -62,6 +65,9 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
 - **`rebar init` on an initialized repo** adds missing entries only. It no
   longer re-signs everything. A fresh `rebar init` signs the scripts it
   creates.
+- **One classifier decides what is protected** (the scan, `rebar sync` and
+  the manifest parser share it): a contract named like a test is a contract,
+  and a test file in a contracts dir under `src/` is a test.
 - **An unreadable manifest is an error, never "no manifest".** Conflict
   markers, a duplicate entry, an entry in the wrong category or an unknown
   schema stop commit, init (unless `--force`), verify, push, diff and sign,
