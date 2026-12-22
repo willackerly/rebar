@@ -82,12 +82,10 @@ func runComputeRegistry(ctx *Context, args []string) int {
 		}
 		if !committed && !tracked {
 			// Not committed, so not part of the project: a local cache that
-			// any checkout or merge leaves behind. Refresh it.
-			if err := os.WriteFile(path, fresh.Bytes(), 0o666); err != nil {
-				fmt.Fprintf(w, "FAIL: the local (uncommitted) registry is out of date and could not be regenerated: %s\n", errText(err))
-				return 1
-			}
-			fmt.Fprintln(w, "OK: Registry is generated, not committed (registry_committed = false); local copy regenerated.")
+			// any checkout or merge leaves behind. --check only reports it
+			// (it never writes); rebar check and rebar run compute-registry
+			// regenerate it.
+			fmt.Fprintln(w, "OK: Registry is generated, not committed (registry_committed = false); the local copy is out of date (rebar run compute-registry refreshes it).")
 			return 0
 		}
 		fmt.Fprintln(w, "STALE: Registry needs regeneration: rebar run compute-registry")

@@ -24,8 +24,8 @@
 #   T8  migration: a schema 1.0 manifest that tracks a committed registry is
 #       moved by rebar migrate-manifest in one commit; verify --strict passes
 #   T9  the registry is checked, not signed: compute-registry --check (in
-#       rebar verify) catches a missing or stale committed registry; an
-#       uncommitted local copy is regenerated, not failed
+#       rebar verify) catches a missing or stale committed registry; a stale
+#       uncommitted local copy is reported, not failed, and not rewritten
 #
 # Runs the rebar binary under test (lib.sh: REBAR_TEST_BIN).
 set -uo pipefail
@@ -238,8 +238,10 @@ rbin "$R9" run compute-registry >/dev/null
 sed 's/The A.1.0 contract./A new purpose./' "$R9/architecture/CONTRACT-A.1.0.md" > "$R9/a.new" && mv "$R9/a.new" "$R9/architecture/CONTRACT-A.1.0.md"
 rbin "$R9" commit -m "A purpose" architecture/CONTRACT-A.1.0.md >/dev/null
 out="$(rbin "$R9" verify --strict)"; code=$?
-check "T9: uncommitted, stale local copy: verify regenerates it and passes" \
-  eval '[ $code -eq 0 ] && contains "$out" -F "local copy regenerated" && contains "$(cat "$R9/architecture/CONTRACT-REGISTRY.md")" -F "A new purpose"'
+check "T9: uncommitted, stale local copy: verify reports it and passes" \
+  eval '[ $code -eq 0 ] && contains "$out" -F "local copy is out of date"'
+check "T9: ... without writing it (verify has no side effect)" \
+  eval '! contains "$(cat "$R9/architecture/CONTRACT-REGISTRY.md")" -F "A new purpose"'
 printf 'registry_committed = true\n' >> "$R9/.rebarrc"
 rm -f "$R9/architecture/CONTRACT-REGISTRY.md"
 out="$(rbin "$R9" verify --strict)"; code=$?
