@@ -25,7 +25,9 @@
 #       moved by rebar migrate-manifest in one commit; verify --strict passes
 #   T9  the registry is checked, not signed: compute-registry --check (in
 #       rebar verify) catches a missing or stale committed registry; a stale
-#       uncommitted local copy is reported, not failed, and not rewritten
+#       uncommitted local copy is reported, not failed, and not rewritten;
+#       rebar push refuses a stale committed registry even with
+#       SKIP_REGISTRY=1
 #
 # Runs the rebar binary under test (lib.sh: REBAR_TEST_BIN).
 set -uo pipefail
@@ -253,5 +255,10 @@ rbin "$R9" commit -m "E" architecture/CONTRACT-E.1.0.md >/dev/null
 out="$(rbin "$R9" verify --strict)"; code=$?
 check "T9: committed, stale (a contract added without regenerating): verify fails" \
   eval '[ $code -ne 0 ] && contains "$out" -F "STALE: Registry needs regeneration"'
+g init -q --bare "$TMP/registry-origin.git"
+g -C "$R9" remote add origin "$TMP/registry-origin.git"
+out="$(cd "$R9" && SKIP_REGISTRY=1 "$REBAR" push -q origin main 2>&1)"; code=$?
+check "T9: committed, stale: rebar push refuses, even with SKIP_REGISTRY=1" \
+  eval '[ $code -ne 0 ] && contains "$out" -F "registry is missing or stale" && [ -z "$(g -C "$TMP/registry-origin.git" for-each-ref)" ]'
 
 [ "$failures" -eq 0 ] || fail "$failures check(s) failed"

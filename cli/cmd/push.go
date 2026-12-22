@@ -48,6 +48,13 @@ func runPush(cmd *cobra.Command, args []string) error {
 		fmt.Print(integrity.FormatResult(result))
 		return fmt.Errorf("integrity violations found — fix before pushing")
 	}
+	// The registry is derived, not signed: the manifest no longer protects
+	// it, so this check is what does (when it is committed). It runs here
+	// and not only in the check suite below, which SKIP_REGISTRY=1 skips.
+	if out, ok := checkRegistry(cfg.RepoRoot); !ok {
+		fmt.Printf("Registry (compute-registry --check):\n  %s\n", strings.ReplaceAll(strings.TrimSpace(out), "\n", "\n  "))
+		return fmt.Errorf("the contract registry is missing or stale — regenerate it (rebar run compute-registry) and commit it before pushing")
+	}
 	fmt.Println("Integrity verified ✓")
 
 	// 2. Run the checks: the built-in suite, or the project's own copy of
