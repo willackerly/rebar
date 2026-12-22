@@ -33,6 +33,22 @@ section below._
 |------|----------|--------|
 | ~~Flip `registry_impl_counts` default to `false`~~ | **Done in v3.1.0-rc.1** | `feedback/2026-11-14-busy-repo-merge-conflicts.md` Q1 |
 
+### 2026-12-20 — 22-Seat Fleet Retrospective & REBAR v5.0 Proposal (awaiting maintainer triage)
+
+Cross-fleet empirical synthesis across **22** repositories and **1,066** multi-agent sessions (**296** Red-Team Gate catches, **190** false-green incidents, **287** recurring pitfalls). Source: [`2026-12-20-fleet-retro-and-redteam-gates.md`](2026-12-20-fleet-retro-and-redteam-gates.md). Propose-then-ship implementation plan: [`docs/v5-implementation-plan.md`](../docs/v5-implementation-plan.md).
+
+| ID | Proposal | Votes | Target Cluster | Status |
+|---|---|---:|---|---|
+| **P0-1** | First-Class Red-Team, Interop, Visual & Wire Gate Pack (`rebar redteam`, `rebar visual-capture`, `rebar interop`, `rebar check-wire`, anti-vacuous-negative lint) | 21 / 22 | v5 Cluster 3 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P0-2** | Retire Zero-Catch Ceremony: gitignored steward state, git-diff-aware freshness (`on-ref-change` + `immutable`), auto-synced metrics/registry, polyglot `rebar verify`/`audit` + Skip/Deleted-Test Ledger | 20 / 22 | v5 Cluster 1 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P0-3** | Branch-safe inbox/code-hash decoupling (`rebar gate pin`, `rebar inbox read`, FYI vs action wake-up class, ignore `inbox/` in staleness) | 17 / 22 | v5 Cluster 6 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P0-4** | Headless Tier-2 preflight, `rebar worktree-prep`, shared interface locks & 1-deliverable worker scope | 12 / 22 | v5 Cluster 6 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P1-1** | Zero-Waiver Hygiene (`check-hygiene --no-waivers --binary`), `rebar check --clean-room`, `rebar bundle-audit` & `rebar verify-artifacts` | 11 / 22 | v5 Cluster 2 | Partial (`scripts/check-public-hygiene.sh` shipped); full native CLI proposed |
+| **P1-2** | Clean-ref peer binary builder (`rebar build-ref`) & Pre-Release Live-Qualification Gate (`5x -race`, RED controls, sibling audit) | 10 / 22 | v5 Cluster 6 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P1-3** | Boundary-Only Contracts, split normative `wire_hash`, `AGENTS.md <= 200` line budget, profiled `rebar init --profile <archetype>` & `rebar kat verify` | 8 / 22 | v5 Cluster 5 | Proposed (`docs/v5-implementation-plan.md`) |
+| **P2-1** | Host compute safety preflight, sealed-output redactor, daemon `code_sha` drift & Blocked-State Unblock contract lint | 6 / 22 | v5 Cluster 5/6 | Proposed (Watchlist/v5.1) |
+| **P2-2** | Two-Layer Publication SOP (`P1–P8` + Blank-Context/Open-Box `RT-1..RT-5`) & `rebar paper-lint` | 5 / 22 | v5 Cluster 4 | Proposed (`docs/v5-implementation-plan.md`) |
+
 ### 2026-08-02 window — all five implemented same-day
 
 Filed and closed during the v3 beta annealing window; all moved to
@@ -395,6 +411,7 @@ feedback-driven Watchlist / Queued shape. Pick up between feedback waves.
 
 ## Document History
 
+- **2026-12-20** — Ingested scrubbed 22-seat cross-fleet retrospective, Empirical Highest-Value Red-Team Gates Taxonomy, and Two-Layer Publication Red-Team SOP ([`2026-12-20-fleet-retro-and-redteam-gates.md`](2026-12-20-fleet-retro-and-redteam-gates.md); 296 catches, 190 false-greens, 287 pitfalls across 1,066 sessions). Drafted propose-then-ship implementation plan at [`docs/v5-implementation-plan.md`](../docs/v5-implementation-plan.md) filtering P0-1..P2-2 against `CHARTER.md` with 6 concrete clusters and open questions for maintainer triage. Landed local pre-commit hygiene guard (`scripts/check-public-hygiene.sh`).
 - **2026-04-28 (eve)** — CHARTER §1.6 + §2.10 amendments for cross-repo
   contract federation landed. Three predecessor Watchlist items struck
   through (Office180 cross-repo syntax, filedag impact DAG, contract

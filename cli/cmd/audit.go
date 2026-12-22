@@ -350,12 +350,13 @@ func auditTesting(root string) auditResult {
 		fileContainsAny(root, "AGENTS.md", []string{"T0", "T1", "T2", "Typecheck", "Targeted", "Package"}, "Testing tiers defined"),
 	}
 
-	// Check for skipped tests
+	// Check for static skipped-test markers (JS/TS .skip/xit/xdescribe/xtest/test.fixme,
+	// Python @pytest.mark.skip/@unittest.skip, Rust #[ignore]).
 	skipCount := countSkippedTests(root)
 	checks = append(checks, checkResult{
-		Name:   fmt.Sprintf("No skipped tests (%d found)", skipCount),
+		Name:   fmt.Sprintf("No skipped-test markers (%d file(s) found)", skipCount),
 		Pass:   skipCount == 0,
-		Detail: fmt.Sprintf("%d skipped tests in codebase", skipCount),
+		Detail: fmt.Sprintf("%d test file(s) with static skip markers in codebase", skipCount),
 	})
 
 	return auditResult{Section: "Testing Cascade", Score: scoreChecks(checks), Weight: 10, Checks: checks}
@@ -406,8 +407,11 @@ func hookInstalled(root string) checkResult {
 
 var (
 	auditHeaderGlobs = []string{"*.go", "*.ts", "*.tsx", "*.py", "*.rs", "*.js", "*.mjs"}
-	auditTestGlobs   = []string{"*.test.*", "*_test.*", "*.spec.*"}
-	skippedTestRE    = regexp.MustCompile(`\.skip\(|\.skip\b|xit\(|xdescribe\(|xtest\(`)
+	auditTestGlobs   = []string{"*.test.*", "*_test.*", "*.spec.*", "test_*.py"}
+	// skippedTestRE matches static declarative skip markers across JS/TS,
+	// Python decorators, and Rust #[ignore]. Bare JS skip names (xit/xdescribe/
+	// xtest) require a word boundary so identifiers like os.Exit(79) do not match.
+	skippedTestRE = regexp.MustCompile(`\.skip\(|\.skip\b|\b(?:xit|xdescribe|xtest)\s*\(|\btest\.fixme\s*\(|@pytest\.mark\.skip\b|@unittest\.skip\b|#\[ignore(?:\s*=\s*"[^"]*")?\]`)
 )
 
 // countMatchingFiles counts regular files under root whose base name matches

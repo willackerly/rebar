@@ -90,4 +90,31 @@ func TestCountSkippedTestsHonorsSourceExcludeDirs(t *testing.T) {
 			t.Errorf("auditTesting score = %d, want 10 (checks: %+v)", res.Score, res.Checks)
 		}
 	})
+
+	t.Run("requires identifier boundary for bare JS skip names and supports polyglot static markers", func(t *testing.T) {
+		cases := []struct {
+			name string
+			file string
+			body string
+			want int
+		}{
+			{"go os.Exit not matched as xit", "example_test.go", "package p\nimport \"os\"\nfunc f() { os.Exit(79) }\n", 0},
+			{"go conditional t.Skip not static skip", "example_test.go", "package p\nfunc f(t T) { t.Skip(\"env\") }\n", 0},
+			{"js bare xit matched", "example.test.js", "x" + "it('a', run);\n", 1},
+			{"ts test.fixme matched", "example.spec.ts", "test." + "fixme('a', run);\n", 1},
+			{"python unittest skip decorator matched", "test_example.py", "@unittest." + "skip(\"x\")\ndef test_a(): pass\n", 1},
+			{"python pytest mark skip decorator matched", "test_example.py", "@pytest.mark." + "skip\ndef test_a(): pass\n", 1},
+			{"rust ignore attribute matched", "lib_test.rs", "#" + "[ignore]\nfn t() {}\n", 1},
+			{"rust ignore with reason matched", "lib_test.rs", "#" + "[ignore = \"slow\"]\nfn t() {}\n", 1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				testutil.WriteFile(t, root, tc.file, tc.body)
+				if got := countSkippedTests(root); got != tc.want {
+					t.Errorf("countSkippedTests(%s) = %d, want %d", tc.file, got, tc.want)
+				}
+			})
+		}
+	})
 }

@@ -184,3 +184,26 @@ func TestNoColour(t *testing.T) {
 		}
 	}
 }
+
+func TestComplianceAgentsMaxLinesAdvisory(t *testing.T) {
+	clearSettings(t)
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".rebar-version", ComplianceExampleVersion+"\n")
+	testutil.WriteFile(t, root, ".rebarrc", "tier = 2\nagents_max_lines = 10\n")
+	testutil.WriteFile(t, root, "README.md", "# Demo\n> **rebar "+ComplianceExampleVersion+"** | **Tier 2: ADOPTED**\n")
+	var b strings.Builder
+	b.WriteString("# AGENTS\n## Cold Start\n## Contract-Driven\n## Testing Cascade\n## TODO Tracking\nask architect\n")
+	for i := 0; i < 12; i++ {
+		b.WriteString("extra banner line\n")
+	}
+	testutil.WriteFile(t, root, "AGENTS.md", b.String())
+
+	var out bytes.Buffer
+	code := runCompliance(&Context{Root: root, Stdout: &out, Stderr: &out}, nil)
+	if code != 0 {
+		t.Fatalf("advisory AGENTS.md line cap must exit 0, got %d:\n%s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "WARN: AGENTS.md has ") || !strings.Contains(out.String(), "recommended <= 10") {
+		t.Errorf("expected advisory WARN for AGENTS.md line cap:\n%s", out.String())
+	}
+}
