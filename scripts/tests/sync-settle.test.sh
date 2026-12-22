@@ -19,6 +19,11 @@
 #       is re-signed; verify --strict passes (review finding 5)
 #   S6  a protected file only in the work tree (never git-added) takes no
 #       part: sync merges, and the file stays unsigned (probe r12)
+#   S8  contracts_dir under a test dir (src/contracts): a test file added
+#       there with plain git is reported by sync as needing a human, like
+#       any protected file (the scan and sync classify alike) (probe T6b)
+#   S9  a contract named like a test (CONTRACT-openapi.spec.md) gets one
+#       entry, as a contract; verify --strict passes after init (probe T11)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -194,6 +199,48 @@ check "S6: rebar sync succeeds" [ "$code" -eq 0 ]
 check "S6: the merge commit has two parents" [ "$(g -C "$R" log -1 --format=%P | wc -w | tr -d ' ')" = 2 ]
 check "S6: the work-tree-only file is not signed or committed" \
   eval '! grep -q test_wip.py "$R/.rebar/integrity.json" && [ -z "$(g -C "$R" ls-files tests/test_wip.py)" ]'
+
+# --- S8: a test file in a contracts dir under src/ ------------------------------
+R="$TMP/srccontracts"
+mkdir -p "$R/src/contracts" "$R/scripts"
+(
+  cd "$R" || exit 1
+  g init -q -b main
+  printf 'contracts_dir = src/contracts\n' > .rebarrc
+  printf '#!/bin/sh\nexit 0\n' > scripts/pre-commit.sh && chmod +x scripts/pre-commit.sh
+  for c in A B; do contract "src/contracts/CONTRACT-$c.1.0.md" "$c.1.0"; done
+  printf 'test("a", () => { expect(1) })\n' > src/contracts/y.test.ts
+  "$REBAR" init >/dev/null 2>&1 || exit 1
+  g add -A && g commit -q -m base || exit 1
+  g checkout -q -b evil
+  printf 'test("x", () => { expect(1) })\n' > src/contracts/x.test.ts
+  g add -A && g commit -q -m "plain git: add a test"
+  g checkout -q main && g checkout -q -b feat
+  edit_top src/contracts/CONTRACT-B.1.0.md && "$REBAR" commit -m B src/contracts/CONTRACT-B.1.0.md >/dev/null 2>&1
+) || fail "S8 setup"
+check "S8: fixture: y.test.ts in src/contracts is a protected test" \
+  eval 'grep -q "\"path\":\"src/contracts/y.test.ts\",\"category\":\"tests\"" "$R/.rebar/integrity.json"'
+before=$(g -C "$R" rev-parse HEAD)
+out=$(rbin "$R" sync evil); code=$?
+check "S8: rebar sync stops" [ "$code" -ne 0 ]
+check "S8: it names src/contracts/x.test.ts as needing a human" contains "$out" -F "src/contracts/x.test.ts — protected file with no entry"
+check "S8: no commit was made" [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]
+
+# --- S9: a contract named like a test -----------------------------------------------
+R="$TMP/specnamed"
+mkdir -p "$R/src/contracts" "$R/tests"
+(
+  cd "$R" || exit 1
+  g init -q -b main
+  printf 'contracts_dir = src/contracts\n' > .rebarrc
+  contract src/contracts/CONTRACT-A.1.0.md A.1.0
+  contract src/contracts/CONTRACT-openapi.spec.md openapi.spec
+  printf 'def test_x():\n    assert True\n' > tests/test_x.py
+  "$REBAR" init >/dev/null 2>&1
+) || fail "S9 setup"
+check "S9: one entry for CONTRACT-openapi.spec.md, in contracts" \
+  eval '[ "$(grep -c "CONTRACT-openapi.spec.md" "$R/.rebar/integrity.json")" = 1 ] && grep -q "openapi.spec.md\",\"category\":\"contracts\"" "$R/.rebar/integrity.json"'
+check "S9: verify --strict passes after init" contains "$(rbin "$R" verify --strict)" -F 'Integrity verified'
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"

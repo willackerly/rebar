@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/willackerly/rebar/cli/internal/config"
@@ -28,49 +29,55 @@ func DefaultRoleForCategory(category string) string {
 
 // ScanProtectedFiles discovers all protected files in the repo, grouped by category.
 // Returns relative paths (relative to repoRoot).
+//
+// It only gathers candidates from the disk (scripts/*.sh, the files of the
+// contracts dir, the files under the test dirs); ClassifyPath decides
+// whether and how each is protected, so the scan, `rebar sync` (which
+// classifies the paths of git trees) and the manifest parser can never
+// disagree.
 func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 	result := map[string][]string{
 		CategoryEnforcement: {},
 		CategoryContracts:   {},
 		CategoryTests:       {},
 	}
+	seen := map[string]bool{}
+	consider := func(full string) {
+		rel, err := filepath.Rel(repoRoot, full)
+		if err != nil || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		if cat, ok := ClassifyPath(repoRoot, rel); ok {
+			result[cat] = append(result[cat], rel)
+		}
+	}
 
-	// Enforcement: scripts/*.sh
+	// scripts/*.sh
 	scripts, err := filepath.Glob(filepath.Join(repoRoot, "scripts", "*.sh"))
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range scripts {
-		rel, _ := filepath.Rel(repoRoot, s)
-		result[CategoryEnforcement] = append(result[CategoryEnforcement], rel)
+		if info, err := os.Stat(s); err == nil && !info.IsDir() {
+			consider(s)
+		}
 	}
 
-	// Contracts: <contracts_dir>/<contract_prefix>*.md (exclude templates and .impl.md)
+	// The files directly in the contracts dir.
 	archDir := filepath.Join(repoRoot, config.ContractsDirFor(repoRoot))
-	prefix := config.ContractPrefixFor(repoRoot)
-	for _, base := range contracts.ListWithPrefix(archDir, prefix) {
-		if base == "CONTRACT-TEMPLATE.md" || base == "CONTRACT-REGISTRY.template.md" || base == "CONTRACT-SEAM-TEMPLATE.md" {
-			continue
+	if entries, err := os.ReadDir(archDir); err == nil {
+		for _, e := range entries {
+			full := filepath.Join(archDir, e.Name())
+			if info, err := os.Stat(full); err == nil && !info.IsDir() {
+				consider(full)
+			}
 		}
-		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
-			continue
-		}
-		if contracts.IsCompanion(base) || IsDerived(repoRoot, path.Join(filepath.ToSlash(config.ContractsDirFor(repoRoot)), base)) {
-			continue
-		}
-		fullPath := filepath.Join(archDir, base)
-		if info, err := os.Stat(fullPath); err != nil || info.IsDir() {
-			continue
-		}
-		rel, _ := filepath.Rel(repoRoot, fullPath)
-		result[CategoryContracts] = append(result[CategoryContracts], rel)
 	}
 
-	// Tests: find test files recursively
-	// Patterns: *.test.*, *.spec.*, *_test.go
-	seen := map[string]bool{}
-
-	for _, dir := range []string{"tests", "test", "src", "internal", "cmd", "client", "packages", "lib", "app"} {
+	// Every file under the test dirs, except in skipped dirs and in nested
+	// git repositories (submodules: their files belong to another repo).
+	for dir := range testDirs {
 		base := filepath.Join(repoRoot, dir)
 		if _, err := os.Stat(base); os.IsNotExist(err) {
 			continue
@@ -83,20 +90,37 @@ func ScanProtectedFiles(repoRoot string) (map[string][]string, error) {
 				if skippedDirs[info.Name()] {
 					return filepath.SkipDir
 				}
+				if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+					return filepath.SkipDir
+				}
 				return nil
 			}
-			if isTestFile(info.Name()) {
-				rel, _ := filepath.Rel(repoRoot, path)
-				if !seen[rel] {
-					seen[rel] = true
-					result[CategoryTests] = append(result[CategoryTests], rel)
-				}
-			}
+			consider(path)
 			return nil
 		})
 	}
-
+	for _, paths := range result {
+		sort.Strings(paths)
+	}
 	return result, nil
+}
+
+// isContract reports whether base, in the contracts dir, is a contract:
+// it has the contract prefix, and is not a template, a companion or the
+// derived registry.
+func isContract(repoRoot, rel, base string) bool {
+	prefix := config.ContractPrefixFor(repoRoot)
+	if !contracts.MatchName(base, prefix) || IsDerived(repoRoot, rel) || contracts.IsCompanion(base) {
+		return false
+	}
+	switch base {
+	case "CONTRACT-TEMPLATE.md", "CONTRACT-REGISTRY.template.md", "CONTRACT-SEAM-TEMPLATE.md":
+		return false
+	}
+	if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
+		return false
+	}
+	return true
 }
 
 func isTestFile(name string) bool {
@@ -169,20 +193,13 @@ func ClassifyPath(repoRoot, rel string) (category string, ok bool) {
 		return CategoryEnforcement, true
 	}
 	contractsDir := strings.TrimSuffix(filepath.ToSlash(config.ContractsDirFor(repoRoot)), "/")
-	if dir == contractsDir {
-		prefix := config.ContractPrefixFor(repoRoot)
-		if !contracts.MatchName(base, prefix) || IsDerived(repoRoot, rel) || contracts.IsCompanion(base) {
-			return "", false
-		}
-		switch base {
-		case "CONTRACT-TEMPLATE.md", "CONTRACT-REGISTRY.template.md", "CONTRACT-SEAM-TEMPLATE.md":
-			return "", false
-		}
-		if prefix != "" && (base == prefix+"TEMPLATE.md" || base == prefix+"REGISTRY.template.md" || base == prefix+"SEAM-TEMPLATE.md") {
-			return "", false
-		}
+	if dir == contractsDir && isContract(repoRoot, rel, base) {
+		// A contract is a contract even when its name also looks like a
+		// test (CONTRACT-openapi.spec.md): one category per path.
 		return CategoryContracts, true
 	}
+	// Anything else in the contracts dir falls through to the test rules
+	// (a contracts dir under src/ can hold test files).
 	parts := strings.Split(rel, "/")
 	if len(parts) < 2 || !testDirs[parts[0]] {
 		return "", false
