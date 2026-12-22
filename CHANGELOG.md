@@ -57,10 +57,14 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
   side's tree, hashed in checkout form. `--rebase` replays in a temporary
   worktree with git hooks disabled for the replayed commits, and stops on a
   branch commit that changes a protected file without signing it even if a
-  later commit signs it (merge mode judges the tips). sync exits non-zero
-  when the verify it runs after committing fails. Submodules take no part.
+  later commit signs it (merge mode judges the tips). A commit git refuses
+  to replay stops the replay; it is never dropped as "already in" the
+  target. If the final re-sign commit fails, sync says how to finish it or
+  undo the rebase (`git reset --hard ORIG_HEAD`). sync exits non-zero when
+  the verify it runs after committing fails. Submodules take no part.
 - **`rebar migrate-manifest`.** One commit: schema 2.0, registry entry
-  dropped, registry untracked and gitignored.
+  dropped, registry untracked and gitignored. It refuses to run with files
+  staged or a merge in progress, so it never signs anything but itself.
 - **`rebar commit`** keeps the entry of a staged file that already records
   its content.
 - **Untracked protected files fail `rebar verify --strict` and `rebar push`.**
@@ -79,7 +83,8 @@ alternative (`feedback/2026-12-22-integrity-merge-driver.md`) was shelved.
 - Design note, not implemented: integrity in commit trailers
   (`feedback/2026-12-22-integrity-in-commit-trailers.md`).
 - Tests: `scripts/tests/merge-friendly-manifest.test.sh` (T1–T9, including
-  the negative no-bless cases), plus unit tests in `cli/internal/integrity`.
+  the negative no-bless cases), `scripts/tests/sync-settle.test.sh`
+  (S1–S17), plus unit tests in `cli/internal/integrity`.
 
 ---
 
