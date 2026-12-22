@@ -523,7 +523,9 @@ func syncByRebase(root, target, targetRev string) error {
 			fmt.Printf("  %s\n", p)
 		}
 		if err := commitApproved("chore(rebar): re-sign merged entries after sync onto "+target, allowed, refresh, refresh); err != nil {
-			return err
+			return fmt.Errorf("%w\n%s is rebased, but the re-sign commit failed: its merged files are not signed yet.\n"+
+				"Fix the cause, then: rebar commit -m \"re-sign after sync\" %s\n"+
+				"Or undo the rebase: git reset --hard ORIG_HEAD", err, branch, strings.Join(refresh, " "))
 		}
 	}
 	return reportVerify(root)

@@ -43,6 +43,9 @@
 #       nor gitignored, a branch commit that adds it replays (the replay
 #       worktree's generated copy used to make git refuse the commit, and
 #       sync reported it "already in" the target and dropped it)
+#   S17 --rebase whose final re-sign commit fails (a git hook refuses it)
+#       exits non-zero and says how to finish (rebar commit <files>) or undo
+#       (git reset --hard ORIG_HEAD)
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -398,6 +401,24 @@ check "S16: rebar sync --rebase succeeds" [ "$code" -eq 0 ]
 check "S16: no commit is reported as skipped" eval '! contains "$out" -F skipped'
 check "S16: both commits replayed on main" \
   eval '[ "$(g -C "$R" log --format=%s main..feat | tr "\n" " ")" = "c2 commit the registry c1 " ]'
+
+# --- S17: --rebase, the re-sign commit fails ------------------------------------------
+R="$TMP/rebasefail"
+repo "$R"
+(
+  cd "$R" || exit 1
+  g checkout -q -b feat
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c1 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m cmain architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q feat
+  mkdir -p .hooks && printf '#!/bin/sh\nexit 1\n' > .hooks/pre-commit && chmod +x .hooks/pre-commit
+  g config core.hooksPath .hooks
+) || fail "S17 setup"
+out=$(rbin "$R" sync main --rebase); code=$?
+check "S17: rebar sync --rebase fails" [ "$code" -ne 0 ]
+check "S17: it says how to finish the re-sign" contains "$out" -F "rebar commit -m \"re-sign after sync\" architecture/CONTRACT-C.1.0.md"
+check "S17: it says how to undo the rebase" contains "$out" -F "git reset --hard ORIG_HEAD"
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"
