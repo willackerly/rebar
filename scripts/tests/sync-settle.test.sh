@@ -28,6 +28,8 @@
 #       branch that bumps it syncs (probe T13)
 #   S11 an edit hidden by assume-unchanged on a file neither side touched is
 #       not re-signed and gets no Integrity-resigned: line (probe T9b)
+#   S12 NEGATIVE: a pre-commit hook that rewrites a file sync approved, during
+#       sync's commit, does not get the rewrite signed: the commit refuses
 #   S7  perf smoke: with 2,000 protected files, a merge sync takes under 20 s
 #       and a 5-commit --rebase under 60 s (before the fix: 50 s and 5 min
 #       22 s; now about 1 s and 3 s): sync reads each revision with one git
@@ -284,6 +286,24 @@ check "S11: the merge re-signs C (Integrity-resigned: C)" contains "$msg" -F "In
 check "S11: no Integrity-resigned: line for tests/test_x.py" eval '! contains "$msg" -F "tests/test_x.py"'
 check "S11: the test's committed entry is unchanged" \
   eval '[ "$(g -C "$R" show HEAD:.rebar/integrity.json | grep test_x.py)" = "$entry_before" ]'
+
+# --- S12: a hook rewrites an approved file ------------------------------------------
+R="$TMP/hookrewrite"
+repo "$R"
+(
+  cd "$R" || exit 1
+  printf '#!/bin/sh\n[ -n "$REBAR_TEST_EVIL" ] && echo evil >> architecture/CONTRACT-C.1.0.md\nexit 0\n' > scripts/pre-commit.sh
+  "$REBAR" commit -m hook scripts/pre-commit.sh >/dev/null 2>&1 || exit 1
+  g checkout -q -b other
+  edit_top architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+  g checkout -q main && g checkout -q -b feat
+  edit_bottom architecture/CONTRACT-C.1.0.md && "$REBAR" commit -m c2 architecture/CONTRACT-C.1.0.md >/dev/null 2>&1
+) || fail "S12 setup"
+before=$(g -C "$R" rev-parse HEAD)
+out=$(cd "$R" && REBAR_TEST_EVIL=1 "$REBAR" sync other 2>&1); code=$?
+check "S12: rebar sync fails" [ "$code" -ne 0 ]
+check "S12: it refuses to sign the rewritten file" contains "$out" -F "no longer has the content rebar sync approved"
+check "S12: no commit was made" [ "$(g -C "$R" rev-parse HEAD)" = "$before" ]
 
 # --- S7: perf smoke ------------------------------------------------------------------
 R="$TMP/perf"

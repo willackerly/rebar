@@ -69,8 +69,9 @@ type SyncResolution struct {
 	ResignTo map[string]string // class 2: path → sha256 of the merged content
 	Human    []Problem         // class 3, sorted by path
 	// Allowed are the protected paths the commit that follows may sign or
-	// keep: those matched (class 1) and those re-signed (class 2).
-	Allowed map[string]bool
+	// keep, those matched (class 1) and those re-signed (class 2), each
+	// with the sha256 of the content approved (path → sha256).
+	Allowed map[string]string
 }
 
 func (s SyncSide) entry(p string) (FileEntry, string, bool) {
@@ -167,7 +168,7 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 		}
 	}
 
-	res := &SyncResolution{Manifest: out, ResignTo: map[string]string{}, Allowed: map[string]bool{}}
+	res := &SyncResolution{Manifest: out, ResignTo: map[string]string{}, Allowed: map[string]string{}}
 	put := func(cat, p string, e FileEntry) {
 		if out.Checksums[cat] == nil {
 			out.Checksums[cat] = map[string]FileEntry{}
@@ -224,15 +225,15 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 		switch {
 		case inManA && eA.SHA256 == m:
 			put(catA, p, eA)
-			res.Allowed[p] = true
+			res.Allowed[p] = m
 			continue
 		case inManB && eB.SHA256 == m:
 			put(catB, p, eB)
-			res.Allowed[p] = true
+			res.Allowed[p] = m
 			continue
 		case inManO && eO.SHA256 == m:
 			put(catO, p, eO)
-			res.Allowed[p] = true
+			res.Allowed[p] = m
 			continue
 		}
 
@@ -253,7 +254,7 @@ func ResolveSync(repoRoot string, base, ours, theirs SyncSide, merged map[string
 			// content and a mismatch is not something this merge made)
 			res.Resign = append(res.Resign, p)
 			res.ResignTo[p] = m
-			res.Allowed[p] = true
+			res.Allowed[p] = m
 			if !inManA && !inManB {
 				put(cat, p, eO)
 			}

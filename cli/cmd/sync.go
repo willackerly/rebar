@@ -318,7 +318,7 @@ func reportProblems(res *integrity.SyncResolution, other []string, where string)
 
 // commitApproved runs rebar commit allowed to sign only what settle
 // approved, with an Integrity-resigned: line per re-signed file.
-func commitApproved(msg string, allowed map[string]bool, resigned, named []string) error {
+func commitApproved(msg string, allowed map[string]string, resigned, named []string) error {
 	commitMessage, commitSignOnly, commitResigned = msg, allowed, resigned
 	defer func() { commitSignOnly, commitResigned = nil, nil }()
 	return runCommit(nil, named)
@@ -447,7 +447,7 @@ func syncByRebase(root, target, targetRev string) error {
 	// Re-sign, through rebar commit, the files whose final content is what
 	// the replay approved and whose entry still does not match.
 	var refresh []string
-	allowed := map[string]bool{}
+	allowed := map[string]string{}
 	for p := range resign {
 		if !integrity.MatchesHead(root, p) {
 			continue
@@ -458,7 +458,7 @@ func syncByRebase(root, target, targetRev string) error {
 		}
 		if e := entryFor(root, p); e == nil || e.SHA256 != sha {
 			refresh = append(refresh, p)
-			allowed[p] = true
+			allowed[p] = sha
 		}
 	}
 	if len(refresh) > 0 {

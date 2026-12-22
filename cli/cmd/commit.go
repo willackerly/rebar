@@ -21,14 +21,15 @@ var commitAllowFloorDrop bool
 
 // Set by rebar sync before it calls runCommit (not flags):
 //   - commitSignOnly, when non-nil, is every protected path the commit may
-//     sign or keep; any other staged or named protected file makes the
-//     commit fail instead of being signed (fail-closed: sync approved only
-//     these);
+//     sign or keep, with the sha256 sync approved for it; any other staged
+//     or named protected file, or one whose bytes no longer hash to the
+//     approved sha256 (a pre-commit hook rewrote it, say), makes the commit
+//     fail instead of being signed (fail-closed);
 //   - commitResigned are the files sync re-signs because git merged them
 //     cleanly from two signed versions; each gets an Integrity-resigned:
 //     trailer so the re-sign is visible in history.
 var (
-	commitSignOnly map[string]bool
+	commitSignOnly map[string]string
 	commitResigned []string
 )
 
@@ -251,14 +252,25 @@ func runCommit(cmd *cobra.Command, args []string) error {
 	}
 
 	if commitSignOnly != nil {
-		var refused []string
+		var refused, rewritten []string
 		for _, file := range append(append([]string{}, staged...), toSign...) {
-			if _, isProtected := protectedSet[file]; isProtected && !commitSignOnly[file] {
+			if _, isProtected := protectedSet[file]; !isProtected {
+				continue
+			}
+			approved, ok := commitSignOnly[file]
+			if !ok {
 				refused = append(refused, file)
+				continue
+			}
+			if sha, err := integrity.HashFile(filepath.Join(cfg.RepoRoot, file)); err != nil || sha != approved {
+				rewritten = append(rewritten, file)
 			}
 		}
 		if len(refused) > 0 {
 			return fmt.Errorf("refusing to sign %s: rebar sync did not approve it (no side signed this content)", strings.Join(uniqueSorted(refused), ", "))
+		}
+		if len(rewritten) > 0 {
+			return fmt.Errorf("refusing to sign %s: the file no longer has the content rebar sync approved (changed after the merge, e.g. by a pre-commit hook)", strings.Join(uniqueSorted(rewritten), ", "))
 		}
 	}
 

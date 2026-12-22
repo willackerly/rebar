@@ -73,11 +73,11 @@ func TestResolveSyncClasses(t *testing.T) {
 		t.Errorf("Human = %+v, want %s, %s and %s", res.Human, unsigned, conflict, noEntry)
 	}
 	for _, p := range []string{unsigned, conflict, noEntry, idle} {
-		if res.Allowed[p] {
+		if _, ok := res.Allowed[p]; ok {
 			t.Errorf("Allowed[%s]: the commit after sync could sign it", p)
 		}
 	}
-	if !res.Allowed[matched] || !res.Allowed[merged] {
+	if res.Allowed[matched] != shaOf("m2") || res.Allowed[merged] != shaOf("g-merged") {
 		t.Errorf("Allowed = %v, want %s and %s", res.Allowed, matched, merged)
 	}
 	// Nothing sync resolves is signed by ResolveSync itself: every entry is a
