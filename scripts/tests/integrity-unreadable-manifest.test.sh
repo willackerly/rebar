@@ -40,7 +40,9 @@ for variant in markers duplicate; do
   if [ "$variant" = markers ]; then
     printf '<<<<<<< HEAD\n' >> "$R/.rebar/integrity.json"; T=T1
   else
-    grep CONTRACT-B "$R/.rebar/integrity.json" >> "$R/.rebar/integrity.json"; T=T2
+    # Read the line first: GNU grep refuses to append to its own input.
+    dup="$(grep CONTRACT-B "$R/.rebar/integrity.json")" || fail "T2: no CONTRACT-B entry to duplicate"
+    printf '%s\n' "$dup" >> "$R/.rebar/integrity.json"; T=T2
   fi
   before="$(cat "$R/.rebar/integrity.json")"
   out="$(rb "$R" commit -m "sneak" architecture/CONTRACT-A.1.0.md)"; code=$?
