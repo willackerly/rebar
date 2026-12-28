@@ -2,6 +2,8 @@
 
 **Referenced from AGENTS.md. Read when working on projects that produce visual output.**
 
+> **Companion practice — Dual Visual Review Gate:** Pixel RMSE and layout-plumbing checks prove that a surface renders accurately without breaking, *not* that a human can parse it in under 5 seconds. For any UI, dashboard, diagram, or slide view, pair this practice with [`ux-restraint.md`](ux-restraint.md) (1 JTBD per view, Phase-0 low-fi wireframes, anti-wall-of-boxes, and progressive disclosure). Both Layout Plumbing and 5-Second Human Restraint must pass.
+
 ---
 
 ## When to Use

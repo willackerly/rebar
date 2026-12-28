@@ -21,6 +21,7 @@ Reference guides for specific workflows. AGENTS.md contains the mandatory founda
 | [Red Team Protocol](red-team-protocol.md) | Running adversarial quality reviews before releases |
 | [Publication Red-Team Protocol](publication-red-team.md) | External papers, whitepapers, technical briefs, and front-page READMEs (`P1–P8`, `RT-1..RT-5`, `rebar paper-lint`) |
 | [Visual Fidelity](visual-fidelity.md) | Projects that produce visual output (renderers, PDF, images) |
+| [UX Restraint & Diagram Clarity](ux-restraint.md) | Designing or reviewing any web UI, dashboard view, architecture/network diagram, or slide series (`<5s` single-JTBD glance, Phase-0 wireframes, Dual Visual Review Gate) |
 | [Diagram and Document Assets](diagram-and-document-assets.md) | A figure outgrows an ASCII fence; a deliverable must open in Word or PowerPoint |
 | [E2E Testing](e2e-testing.md) | Setting up or debugging E2E test infrastructure |
 | [Deployment Patterns](deployment-patterns.md) | Deploying to production, debugging deploy failures |

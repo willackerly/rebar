@@ -51,6 +51,7 @@ For SPAs, SSR apps, web frontends with API backends.
 | Practice | Action |
 |----------|--------|
 | `practices/e2e-testing.md` | **Essential** — fill in test-stack.sh, ports, timeouts |
+| `practices/ux-restraint.md` | **Essential** — 1 JTBD per view (`<5s`), Phase-0 wireframes, anti-wall-of-boxes, Dual Visual Review Gate |
 | `practices/deployment-patterns.md` | **Essential** — fill in build-time env vars, CDN MIME types |
 | `practices/worktree-collaboration.md` | Keep as-is |
 

@@ -292,6 +292,14 @@ philosophy and `architecture/README.md` for the naming/linking system.
 > For managed test stacks, Playwright configuration, port ranges, environment
 > variable hygiene, and tier timeouts, see **`practices/e2e-testing.md`**.
 
+## Visual & UX Restraint
+
+> For any web UI, dashboard view, architecture/network diagram, or slide series,
+> enforce the Dual Visual Review Gate (layout plumbing + 5-second single-JTBD
+> clarity, Phase-0 low-fi wireframes, anti-wall-of-boxes, and progressive
+> disclosure): see **`practices/ux-restraint.md`** and
+> **`practices/visual-fidelity.md`**.
+
 ## Deployment
 
 > For deploy patterns, origin allowlists, MIME type issues, build-time env

@@ -168,7 +168,7 @@ targeted test will do. Iterate at the speed of a single test file.
 | **T1** | Targeted | <10s | Every change cycle (single test file) |
 | **T2** | Package | <30s | Before committing |
 | **T3** | Cross-package | <60s | Before pushing |
-| **T4** | Visual/E2E | <2min | UI/render changes |
+| **T4** | Visual/E2E | <2min | UI/render changes (apply `rebar:practice/ux-restraint` Dual Visual Review Gate) |
 | **T5** | Full suite | <10min | Release prep |
 
 **Rules:** Iterate at T1. Promote on success. Background T3+. Never run T5
