@@ -67,6 +67,34 @@ var decayPatterns = []decayPattern{
 		message: "Pattern 8 (demo-spec bypass): a demo-claiming or uaks-declared spec must use only what a user at a keyboard could do — no state injection, no network mocks, no API-direct user actions. Move the shortcut to a lower-fidelity spec (and name the helper STUB_/INJECT_/BYPASS_), or drop the demo claim. See practices/test-fidelity.md.",
 		files:   demoFiles,
 	},
+	{
+		id:      "P9-browser-security-override",
+		re:      regexp.MustCompile(`(?i)(--unsafely-treat-insecure-origin-as-secure|--disable-web-security|--allow-running-insecure-content|--ignore-certificate-errors)`),
+		message: "Pattern 9 (browser-security override): disabling browser origin/TLS security hides real LAN/HTTPS failures (crypto.subtle, CORS, mixed content, cert trust). Test over a real TLS/LAN origin with valid certificates instead. See practices/test-fidelity.md Gate 4.",
+	},
+	{
+		id:      "P10-silent-skip-live-test",
+		re:      regexp.MustCompile(`(?i)(t\.Skipf?|test\.skip|it\.skip|pytest\.skip|unittest\.skip)[[:space:]]*\([^)]*(unreachable|not[[:space:]]+running|connection[[:space:]]+refused|unavailable|offline|no[[:space:]]+server|cannot[[:space:]]+connect|dial[[:space:]]+tcp)`),
+		message: "Pattern 10 (silent-skip live test): live/E2E/integration/airgap tests must fail closed when the system under test is unreachable — silently skipping turns a broken environment into a false green. See practices/test-fidelity.md Gate 4.",
+		files:   liveTestFiles,
+	},
+}
+
+// liveTestFiles picks files in scan whose path marks them as live, E2E,
+// integration, qualification, air-gap, or smoke tests (never configs/workflows).
+func liveTestFiles(_ string, scan []string) []string {
+	var live []string
+	for _, f := range scan {
+		if globMatch("*.config.*", f) || globMatch(".github/workflows/*", f) {
+			continue
+		}
+		low := strings.ToLower(f)
+		if globMatch("*live*", low) || globMatch("*e2e*", low) || globMatch("*integration*", low) ||
+			globMatch("*qual*", low) || globMatch("*airgap*", low) || globMatch("*smoke*", low) {
+			live = append(live, f)
+		}
+	}
+	return live
 }
 
 // uaksDeclaration opts a file into P8 (grep -qE, case-sensitive).

@@ -274,6 +274,73 @@ Corollaries:
 
 ---
 
+## Verification Receipt Rungs (Declare on Every Report)
+
+Every completion receipt, PR summary, or readiness claim MUST declare which
+rung of real-world evidence was actually achieved (never leave the rung
+implicit):
+
+| Declared Rung | Aligned Ladder Rung | What Was Actually Proved |
+|---|---|---|
+| **`Built`** | `tautology` / `surrogate` | Compiles and passes unit/mock tests only. Not proof of real-world behavior. |
+| **`Works on real parts`** | `real-flow` / `mutation-proof` | Compiled binaries, real services, real external validators, and real non-loopback network paths exercised with RED negative controls. |
+| **`A person did it`** | `uaks` | A real user (or zero-bypass UAKS browser run) completed the journey end-to-end in the **real production app** over real LAN/TLS with rendered PNGs inspected. |
+| **`Survived a day`** | `uaks` + soak | Sustained multi-hour / overnight soak with bounded open FDs/sockets, RSS, and goroutines/handles (reported with explicit start/end deltas). |
+
+Report **worst-first** on every receipt: state longest run duration, failures,
+and next blocker *before* test pass totals.
+
+---
+
+## Gate 3 — Real-App Anti-Wrapper Rule
+
+Never build a toy, shortcut, or parallel demo route/form wrapper around an
+existing real application to satisfy a verification or demo milestone.
+
+- **Anti-pattern:** Shipping a bespoke 4-`<textarea>` HTML wrapper or stub
+  route while the real rich editor, policy service, or client UI goes
+  untested.
+- **Rule:** Verification must drive the **actual production UI, CLI, and
+  API surfaces** that end users operate. If the real app is hard to drive,
+  fix the real app (or its administration ergonomics) — do not route around
+  it.
+
+---
+
+## Gate 4 — Non-Loopback Real-Env Verification Rule
+
+Loopback-only (`127.0.0.1` / `localhost`) passes systematically hide bugs
+that break immediately for real users: `crypto.subtle` undefined over
+non-loopback HTTP, CORS preflight failures, reverse-proxy `Host`/header
+rewrites, TLS trust errors, and mobile viewport collapses.
+
+- **Rule:** Verify user-facing web and network services over their **real
+  LAN or TLS origin** with valid certificates — never `127.0.0.1`-only and
+  never by disabling browser security.
+- **Mechanical guard (`check-decay-patterns` P9 & P10):**
+  - `P9-browser-security-override` fails closed on browser security cheats
+    in test/config/workflow files (`--unsafely-treat-insecure-origin-as-secure`,
+    `--disable-web-security`, `--allow-running-insecure-content`,
+    `--ignore-certificate-errors`).
+  - `P10-silent-skip-live-test` fails closed when live/E2E/integration/airgap
+    tests silently skip and exit `0` because the target service is
+    unreachable (`t.Skip`/`test.skip`/`pytest.skip` on unreachable/offline).
+
+---
+
+## Gate 5 — Resource & Soak Hygiene Gate
+
+Short 5-second unit and integration tests can pass 100% while a long-running
+service leaks file descriptors, HTTP/2 sockets, memory, or goroutines and
+crashes its host overnight.
+
+- **Rule:** For any daemon, gateway, proxy, or media/streaming service,
+  capture before/after resource telemetry across a sustained load or soak
+  run (open FDs/sockets, RSS MiB, goroutines/handles) and assert bounded
+  steady-state growth before claiming `Survived a day`.
+
+---
+
 ## What this doc deliberately does not restate
 
 - **Prohibited skip patterns** (`test.skip`, `xit`, `xdescribe`,
@@ -297,7 +364,12 @@ Corollaries:
 - [`practices/e2e-testing.md`](e2e-testing.md) — journey-driving
   ladder (L1–L4), managed test stacks
 - `rebar run check-decay-patterns` — mechanical enforcement (P2
-  inverted assertions, P8 demo/UAKS bypass ban)
+  inverted assertions, P8 demo/UAKS bypass ban, P9 browser-security
+  override ban, P10 silent-skip live-test ban)
+- [`practices/airgap-verification.md`](airgap-verification.md) — provable
+  topological isolation for offline / DDIL / air-gapped verification
+- [`practices/ux-restraint.md`](ux-restraint.md) — Dual Visual Review Gate
+  (layout plumbing + 5-second human restraint)
 - [`feedback/2026-04-22-testing-rigor-six-moments.md`](../feedback/2026-04-22-testing-rigor-six-moments.md)
   — the six claim-vs-test asymmetries
 - [`feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md`](../feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md)
