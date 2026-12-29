@@ -89,8 +89,19 @@ func ClientMain(args []string, stdout, stderr io.Writer) int {
 	if len(tools) > 0 {
 		fmt.Fprintln(stdout, "4. Calling an agent tool...")
 		fmt.Fprintf(stdout, "   Using tool: %s\n", tools[0].Name)
-		res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: tools[0].Name,
-			Arguments: map[string]any{"question": "What is your role and purpose?", "verbose": false}})
+		callArgs := map[string]any{"question": "What is your role and purpose?", "verbose": false}
+		if tools[0].Name == "ask" {
+			for _, r := range resources {
+				if rest, ok := strings.CutPrefix(r.URI, "ask://agent/"); ok {
+					if repo, role, ok := strings.Cut(rest, ":"); ok && repo != "" && role != "" {
+						callArgs["repo"] = repo
+						callArgs["role"] = role
+						break
+					}
+				}
+			}
+		}
+		res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: tools[0].Name, Arguments: callArgs})
 		switch {
 		case err != nil:
 			fmt.Fprintf(stdout, "   Error: %v\n", err)

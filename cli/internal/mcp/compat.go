@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -38,9 +39,13 @@ func (s *Server) aliases(next sdk.MethodHandler) sdk.MethodHandler {
 		switch p := req.GetParams().(type) {
 		case *sdk.CallToolParamsRaw:
 			if method == "tools/call" && p != nil {
-				p.Name = s.canonicalTool(p.Name)
 				if string(bytes.TrimSpace(p.Arguments)) == "null" {
 					p.Arguments = nil
+				}
+				if !s.ExpandAskTools {
+					s.rewriteCollapsedCall(p)
+				} else {
+					p.Name = s.canonicalTool(p.Name)
 				}
 			}
 		case *sdk.ReadResourceParams:
@@ -49,6 +54,38 @@ func (s *Server) aliases(next sdk.MethodHandler) sdk.MethodHandler {
 			}
 		}
 		return next(ctx, method, req)
+	}
+}
+
+// rewriteCollapsedCall canonicalizes the 5 read-only collapsed tool names
+// case-insensitively and transparently rewrites legacy ask_<repo>_<role>
+// tools/call invocations into ask(repo, role, question) so older clients keep
+// working seamlessly without expanding tools/list.
+func (s *Server) rewriteCollapsedCall(p *sdk.CallToolParamsRaw) {
+	for _, n := range ReadOnlyToolNames {
+		if strings.EqualFold(p.Name, n) {
+			p.Name = n
+			return
+		}
+	}
+	for _, a := range s.Registry.Agents() {
+		if !strings.EqualFold(ToolName(a), p.Name) {
+			continue
+		}
+		var argsMap map[string]any
+		trimmed := bytes.TrimSpace(p.Arguments)
+		if len(trimmed) == 0 {
+			argsMap = map[string]any{}
+		} else if err := json.Unmarshal(trimmed, &argsMap); err != nil || argsMap == nil {
+			return // let SDK report invalid arguments
+		}
+		argsMap["repo"] = a.Repo
+		argsMap["role"] = a.Role
+		if raw, err := json.Marshal(argsMap); err == nil {
+			p.Name = "ask"
+			p.Arguments = raw
+		}
+		return
 	}
 }
 

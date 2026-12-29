@@ -1,5 +1,5 @@
 // Package mcp is the native (Go) implementation of ASK's servers
-// (CONTRACT:S3-MCP-SERVER.1.0): the MCP server bin/ask-mcp-server (`rebar
+// (CONTRACT:S3-MCP-SERVER.2.0): the MCP server bin/ask-mcp-server (`rebar
 // mcp serve`: MCP over stdio or Streamable HTTP, with the classic ASK API
 // alongside), the enterprise server bin/ask-server (`rebar ask serve`) and
 // the demo client bin/test-mcp-client (`rebar mcp client`).
@@ -53,6 +53,15 @@ type Server struct {
 	// AskCmd is the ask command a tools/call runs, before its arguments:
 	// [ASK_BIN] or [rebar, "ask"].
 	AskCmd []string
+	// SelfBin is the rebar executable path used by deterministic read-only
+	// tools (rebar_audit, rebar_check) and practice discovery.
+	SelfBin string
+	// PracticesDir overrides practices/ lookup for rebar_practice_read (tests).
+	PracticesDir string
+	// ExpandAskTools restores legacy CONTRACT:S3-MCP-SERVER.1.0 per-agent
+	// ask_<repo>_<role> tools in tools/list instead of the collapsed 5-tool
+	// read-only surface (CONTRACT:S3-MCP-SERVER.2.0).
+	ExpandAskTools bool
 	// Remote: callers are remote (HTTP), so failures are reported briefly
 	// and their details written to Log.
 	Remote bool
@@ -113,6 +122,9 @@ func (s *Server) NewMCPServer() (srv *sdk.Server, err error) {
 			Tools:     &sdk.ToolCapabilities{},
 			Resources: &sdk.ResourceCapabilities{},
 		}})
+	if !s.ExpandAskTools {
+		s.registerCollapsedTools(srv)
+	}
 	for _, a := range s.Registry.Agents() {
 		if err := s.addAgent(srv, a); err != nil {
 			if s.Registry.Warn != nil {
@@ -129,7 +141,8 @@ func resourceURI(kind string, a Agent) string {
 	return "ask://" + kind + "/" + url.PathEscape(a.Repo) + ":" + url.PathEscape(a.Role)
 }
 
-// addAgent adds a's tool and resources (an SDK panic becomes an error).
+// addAgent adds a's resources and (when ExpandAskTools is set) its legacy
+// per-agent ask_<repo>_<role> tool (an SDK panic becomes an error).
 func (s *Server) addAgent(srv *sdk.Server, a Agent) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -141,7 +154,9 @@ func (s *Server) addAgent(srv *sdk.Server, a Agent) (err error) {
 			return err
 		}
 	}
-	sdk.AddTool(srv, &sdk.Tool{Name: ToolName(a), Description: s.description(a.Repo, a.Role), InputSchema: inputSchema}, s.askTool(a))
+	if s.ExpandAskTools {
+		sdk.AddTool(srv, &sdk.Tool{Name: ToolName(a), Description: s.description(a.Repo, a.Role), InputSchema: inputSchema}, s.askTool(a))
+	}
 	for _, k := range resourceKinds {
 		srv.AddResource(&sdk.Resource{
 			URI:         resourceURI(k.kind, a),
