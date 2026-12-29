@@ -23,8 +23,7 @@ the steward from file presence, while declared maturity
 (`stub`/`draft`/`in-progress`/`active`/`verified`) is an honest human/agent
 declaration of how real the artifact is. Canonical definitions:
 `rebar:convention` (§Lifecycle Status Definitions, §Declared Maturity) —
-resolve with `rebar run rebar-doc rebar:convention --cat` (or `rebar doc`
-if the CLI is installed).
+resolve with `rebar doc rebar:convention --cat`.
 
 - **Computed** shows up in steward output: the `--summary` counts, the
   `STEWARD_REPORT.md` table, the `.state` JSON. `impl-present` means

@@ -6,8 +6,8 @@ description: Use during multi-repo coordination phases (release days, cross-repo
 # rebar-inbox-watch — arm the peer-inbox watcher
 
 Canonical practice: `rebar:practice/inbox-watch` (design choices, honest
-limitations, variations) — resolve with `rebar run rebar-doc
-rebar:practice/inbox-watch --cat` (or `rebar doc` if the CLI is installed).
+limitations, variations) — resolve with `rebar doc
+rebar:practice/inbox-watch --cat`.
 This skill is the arming procedure only.
 
 ## Steps
