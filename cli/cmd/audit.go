@@ -208,7 +208,7 @@ func auditStructure(root string) auditResult {
 		fileExists(root, "README.md", "Project README"),
 		fileContains(root, "README.md", "rebar v", "Rebar badge in README"),
 		fileExists(root, "QUICKCONTEXT.md", "QUICKCONTEXT.md"),
-		fileContains(root, "QUICKCONTEXT.md", "last-synced", "QUICKCONTEXT has last-synced date"),
+		fileContainsAny(root, "QUICKCONTEXT.md", []string{"last-synced", "freshness:"}, "QUICKCONTEXT has last-synced or freshness date"),
 		fileExists(root, "TODO.md", "TODO.md"),
 		fileExists(root, "AGENTS.md", "AGENTS.md"),
 		fileExists(root, ".rebarrc", ".rebarrc tier declaration"),
@@ -347,7 +347,7 @@ func auditAccuracy(root string) auditResult {
 
 func auditTesting(root string) auditResult {
 	checks := []checkResult{
-		fileContainsAny(root, "AGENTS.md", []string{"T0", "T1", "T2", "Typecheck", "Targeted", "Package"}, "Testing tiers defined"),
+		fileContainsAny(root, "AGENTS.md", []string{"T0", "T1", "T2", "Tier 0", "Tier 1", "Tier 2", "Tier 3", "Typecheck", "Targeted", "Package"}, "Testing tiers defined"),
 	}
 
 	// Check for static skipped-test markers (JS/TS .skip/xit/xdescribe/xtest/test.fixme,
@@ -418,7 +418,7 @@ var (
 // one of nameGlobs and whose contents satisfy match, honoring .rebarrc
 // source_exclude_dirs (plus .git and .claude).
 func countMatchingFiles(root string, nameGlobs []string, match func([]byte) bool) int {
-	excludeDirs := sourcescan.ScopeFor(root).ExcludeDirs
+	excludeDirs := append(sourcescan.ScopeFor(root).ExcludeDirs, ".venv", "venv")
 	walkRoot := root
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		walkRoot = real
@@ -512,7 +512,11 @@ func extractDateFromFile(root, rel string) string {
 	if err != nil {
 		return ""
 	}
-	return extractDate(string(data), "last-synced:")
+	text := string(data)
+	if d := extractDate(text, "last-synced:"); d != "" {
+		return d
+	}
+	return extractDate(text, "freshness:")
 }
 
 func countSkippedTests(root string) int {

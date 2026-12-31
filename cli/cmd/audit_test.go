@@ -117,4 +117,37 @@ func TestCountSkippedTestsHonorsSourceExcludeDirs(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("excludes .venv and venv by default even when .rebarrc overrides source_exclude_dirs", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "source_exclude_dirs = node_modules\n")
+		testutil.WriteFile(t, root, ".venv/lib/python3.12/site-packages/pkg/test_dep.py", "@pytest.mark."+"skip\ndef test_a(): pass\n")
+		testutil.WriteFile(t, root, "venv/lib/test_dep2.py", "@unittest."+"skip('x')\ndef test_b(): pass\n")
+		testutil.WriteFile(t, root, "tests/test_real.py", "def test_real(): assert 1 == 1\n")
+
+		if got := countSkippedTests(root); got != 0 {
+			t.Errorf("countSkippedTests with .venv/venv = %d, want 0", got)
+		}
+	})
+}
+
+func TestAuditFreshnessCommentAndTierLabels(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, "README.md", "# app\n> **rebar v4.1.0-alpha.1** | **Tier 2: ADOPTED**\n")
+	testutil.WriteFile(t, root, "QUICKCONTEXT.md", "# QUICKCONTEXT\n<!-- freshness: 2026-12-31 -->\n## What's Next\n")
+	testutil.WriteFile(t, root, "TODO.md", "# TODO\n")
+	testutil.WriteFile(t, root, "AGENTS.md", "# AGENTS\n## Testing\nRun Tier 1 unit and Tier 2 integration tests.\n")
+	testutil.WriteFile(t, root, ".rebarrc", "tier = 2\n")
+	testutil.WriteFile(t, root, ".rebar-version", "v4.1.0-alpha.1\n")
+	testutil.WriteFile(t, root, "METRICS", "metric: 1\n")
+
+	if got := extractDateFromFile(root, "QUICKCONTEXT.md"); got != "2026-12-31" {
+		t.Errorf("extractDateFromFile(freshness comment) = %q, want 2026-12-31", got)
+	}
+	if s := auditStructure(root); s.Score != 10 {
+		t.Errorf("auditStructure score = %d, want 10 (checks: %+v)", s.Score, s.Checks)
+	}
+	if tst := auditTesting(root); tst.Score != 10 {
+		t.Errorf("auditTesting score with Tier 1/Tier 2 = %d, want 10 (checks: %+v)", tst.Score, tst.Checks)
+	}
 }

@@ -65,30 +65,37 @@ func TestDecayPatternsP11ToP13(t *testing.T) {
 	fakeToggle := "const fake" + "Airgap = true;"
 	offlineEnv := "OFFLINE_" + "MODE=true"
 
-	t.Run("P11 catches hardcoded pass verdicts and tautology assertions without flagging benign fixtures", func(t *testing.T) {
+	t.Run("P11 catches hardcoded pass verdicts and tautology assertions without flagging matchers or default-then-flip", func(t *testing.T) {
 		root := t.TempDir()
 		testutil.WriteFile(t, root, "web/app.spec.ts", "test('t', () => { "+jsTautology+"; });\n")
-		testutil.WriteFile(t, root, "svc/flow_test.go", "package svc\nfunc TestFlow(t *testing.T) { "+goTautology+" }\n")
+		testutil.WriteFile(t, root, "svc/flow_test.go", "package svc\nimport \"testing\"\nfunc TestFlow(t *testing.T) { "+goTautology+" }\n")
 		testutil.WriteFile(t, root, "tests/harness_test.py", "def test_gate():\n    "+hardVerdict+"\n    assert len(items) == 3\n")
-		testutil.WriteFile(t, root, "web/ok.spec.ts", "test('ok', () => { const res = { status: 'ok' }; expect(res.status).toBe('ok'); });\n")
+		testutil.WriteFile(t, root, "web/ok.spec.ts", "test('ok', () => { const res = { status: 'ok' }; expect(res).toEqual({ verdict: 'pass' }); });\n")
+		testutil.WriteFile(t, root, "web/multiline_matcher.spec.ts", "test('ok', () => {\n  expect(res).toMatchObject({\n    verdict: 'pass',\n  });\n});\n")
+		testutil.WriteFile(t, root, "svc/flip_test.go", "package svc\nimport \"testing\"\nfunc TestFlip(t *testing.T) {\n\ts.Verdict = \"PASS\"\n\tif !ok {\n\t\ts.Verdict = \"FAIL\"\n\t}\n\tif s.Verdict != \"PASS\" { t.Fail() }\n}\n")
 
 		var out bytes.Buffer
-		code := runDecayPatterns(&Context{Root: root, Stdout: &out, Stderr: &out}, []string{"--paths", "web/app.spec.ts", "svc/flow_test.go", "tests/harness_test.py", "web/ok.spec.ts"})
+		code := runDecayPatterns(&Context{Root: root, Stdout: &out, Stderr: &out}, []string{
+			"--paths", "web/app.spec.ts", "svc/flow_test.go", "tests/harness_test.py",
+			"web/ok.spec.ts", "web/multiline_matcher.spec.ts", "svc/flip_test.go",
+		})
 		if code != 1 {
 			t.Fatalf("expected exit 1 for P11 findings, got %d:\n%s", code, out.String())
 		}
 		got := out.String()
 		for _, want := range []string{
 			"web/app.spec.ts:1:P11-hardcoded-pass-verdict",
-			"svc/flow_test.go:2:P11-hardcoded-pass-verdict",
+			"svc/flow_test.go:3:P11-hardcoded-pass-verdict",
 			"tests/harness_test.py:2:P11-hardcoded-pass-verdict",
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("missing %s in:\n%s", want, got)
 			}
 		}
-		if strings.Contains(got, "web/ok.spec.ts") {
-			t.Errorf("benign status:'ok' fixture should not trip P11:\n%s", got)
+		for _, benign := range []string{"web/ok.spec.ts", "web/multiline_matcher.spec.ts", "svc/flip_test.go"} {
+			if strings.Contains(got, benign) {
+				t.Errorf("benign %s should not trip P11:\n%s", benign, got)
+			}
 		}
 	})
 
@@ -119,21 +126,27 @@ func TestDecayPatternsP11ToP13(t *testing.T) {
 		}
 	})
 
-	t.Run("P13 catches assertion-free JS/Python/Go tests while allowing real assertions and Go helpers", func(t *testing.T) {
+	t.Run("P13 is advisory by default, blocks with --strict-p13, and recognizes custom assertion helpers", func(t *testing.T) {
 		root := t.TempDir()
 		testutil.WriteFile(t, root, "e2e/log_only.spec.ts", "test('logs only', async ({page}) => { console.log(await page.title()); });\n")
 		testutil.WriteFile(t, root, "tests/print_only_test.py", "def test_prints():\n    print('looks good')\n")
 		testutil.WriteFile(t, root, "pkg/noop_test.go", "package pkg\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\nfunc TestNoop(t *testing.T) { fmt.Println(\"ok\") }\n")
 		testutil.WriteFile(t, root, "pkg/helper_func_test.go", "package pkg\nfunc TestHelper() string { return \"x\" }\n")
 		testutil.WriteFile(t, root, "pkg/helper_call_test.go", "package pkg\nimport \"testing\"\nfunc TestViaHelper(t *testing.T) { verifyThing(t, \"ok\") }\n")
+		testutil.WriteFile(t, root, "e2e/custom_helper.spec.ts", "test('helper', () => { assertVerdict(res); assertAnswerLacks(ans, 'bad'); });\n")
+		testutil.WriteFile(t, root, "tests/py_helper_test.py", "def test_check():\n    ensure(ok)\n    if not ok:\n        raise ValueError('bad')\n")
 		testutil.WriteFile(t, root, "e2e/asserts.spec.ts", "test('real', async ({page}) => { await expect(page.getByText('Ready')).toBeVisible(); });\n")
 
+		paths := []string{
+			"--paths", "e2e/log_only.spec.ts", "tests/print_only_test.py", "pkg/noop_test.go",
+			"pkg/helper_func_test.go", "pkg/helper_call_test.go", "e2e/custom_helper.spec.ts",
+			"tests/py_helper_test.py", "e2e/asserts.spec.ts",
+		}
+		// Default mode: P13 is advisory (exit 0) and still prints the 3 assertion-free specs.
 		var out bytes.Buffer
-		code := runDecayPatterns(&Context{Root: root, Stdout: &out, Stderr: &out}, []string{
-			"--paths", "e2e/log_only.spec.ts", "tests/print_only_test.py", "pkg/noop_test.go", "pkg/helper_func_test.go", "pkg/helper_call_test.go", "e2e/asserts.spec.ts",
-		})
-		if code != 1 {
-			t.Fatalf("expected exit 1 for P13 findings, got %d:\n%s", code, out.String())
+		code := runDecayPatterns(&Context{Root: root, Stdout: &out, Stderr: &out}, paths)
+		if code != 0 {
+			t.Fatalf("expected advisory exit 0 for P13-only findings, got %d:\n%s", code, out.String())
 		}
 		got := out.String()
 		for _, want := range []string{
@@ -145,10 +158,17 @@ func TestDecayPatternsP11ToP13(t *testing.T) {
 				t.Errorf("missing %s in:\n%s", want, got)
 			}
 		}
-		for _, clean := range []string{"pkg/helper_func_test.go", "pkg/helper_call_test.go", "e2e/asserts.spec.ts"} {
+		for _, clean := range []string{"pkg/helper_func_test.go", "pkg/helper_call_test.go", "e2e/custom_helper.spec.ts", "tests/py_helper_test.py", "e2e/asserts.spec.ts"} {
 			if strings.Contains(got, clean) {
-				t.Errorf("valid test %s should not trip P13:\n%s", clean, got)
+				t.Errorf("valid helper/assert test %s should not trip P13:\n%s", clean, got)
 			}
+		}
+
+		// Strict mode: --strict-p13 exits 1.
+		var strictOut bytes.Buffer
+		strictArgs := append([]string{"--strict-p13"}, paths...)
+		if strictCode := runDecayPatterns(&Context{Root: root, Stdout: &strictOut, Stderr: &strictOut}, strictArgs); strictCode != 1 {
+			t.Fatalf("expected exit 1 with --strict-p13, got %d:\n%s", strictCode, strictOut.String())
 		}
 	})
 }

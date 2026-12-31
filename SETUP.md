@@ -101,9 +101,9 @@ curl -fsSL https://raw.githubusercontent.com/willackerly/rebar/v4.1.0-rc.1/setup
 ~/.rebar/versions/v4.1.0-rc.1/bin/rebar version     # rebar v4.1.0-rc.1
 ```
 
-`--no-switch` keeps your current version active (except on a first versioned
-install, which always becomes current), so you can try the candidate by path
-on one project, then switch with
+`--no-switch` is strictly side-effect-free — it leaves `$REBAR_DIR/current`
+and your shell RC untouched even on a first install, so you can try the
+candidate by path on one project, then switch with
 `ln -sfn versions/v4.1.0-rc.1 ~/.rebar/current`. Then follow
 [QUICKSTART.md](QUICKSTART.md) for a new project or
 [UPGRADING.md](UPGRADING.md) for an existing one, and report problems as

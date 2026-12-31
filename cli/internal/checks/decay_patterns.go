@@ -24,6 +24,8 @@ type decayPattern struct {
 	message string
 	// files picks the files of the scan set it scans (nil: all).
 	files func(root string, scan []string) []string
+	// skipLine, when non-nil, suppresses context-dependent false positives.
+	skipLine func(lines []string, idx int) bool
 }
 
 var decayPatterns = []decayPattern{
@@ -83,6 +85,7 @@ var decayPatterns = []decayPattern{
 		re:      regexp.MustCompile(`(?i)(expect[[:space:]]*\([[:space:]]*(true|1)[[:space:]]*\)[[:space:]]*\.[[:space:]]*(toBe[[:space:]]*\([[:space:]]*(true|1)[[:space:]]*\)|toBeTruthy[[:space:]]*\([[:space:]]*\))|assert\.True[[:space:]]*\([^,]+,[[:space:]]*true[[:space:]]*\)|assertEqual[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*1[[:space:]]*\)|^[[:space:]]*assert[[:space:]]+True([[:space:]]*(#.*)?)?$|\b(verdict|test_?result|suite_?status|gate_?result|check_?result)[[:space:]]*[:=][[:space:]]*['"](pass|passed|green)['"])`),
 		message: "Pattern 11 (hardcoded pass verdict / tautology assertion): test or harness hardcodes a green verdict instead of asserting real system behavior. Assert actual state/semantics and pair with a negative control. See practices/test-fidelity.md and practices/red-team-protocol.md.",
 		files:   testCodeFiles,
+		skipLine: isBenignP11Line,
 	},
 	{
 		id:      "P12-toy-or-fake-airgap-bypass",
@@ -116,14 +119,54 @@ func testAndConfigFiles(_ string, scan []string) []string {
 	return out
 }
 
-// Structural detectors for P13-assertion-free-test (file-level check).
+var (
+	p11TautologyRE   = regexp.MustCompile(`(?i)(expect[[:space:]]*\([[:space:]]*(true|1)[[:space:]]*\)|assert\.True[[:space:]]*\([^,]+,[[:space:]]*true[[:space:]]*\)|assertEqual[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*1[[:space:]]*\)|^[[:space:]]*assert[[:space:]]+True([[:space:]]*(#.*)?)?$)`)
+	p11MatcherCtxRE  = regexp.MustCompile(`(?i)(\bexpect\s*\(|\.(?:toEqual|toMatchObject|toStrictEqual|toContainEqual|toHaveBeenCalledWith|toBe)\s*\(|\bassert(?:Equal|DictEqual|In|\.Equal)|require\.Equal|\b(?:deepEqual|strictEqual|deepStrictEqual)\s*\(|==|!=)`)
+	p11FailFlipRE    = regexp.MustCompile(`(?i)(\b(?:fail|failed|error|err|false|reject|rejected|deny|denied|block|blocked|red|broken)\b|t\.(?:Error|Errorf|Fatal|Fatalf|Fail))`)
+)
+
+// isBenignP11Line suppresses two empirically observed P11 false-positive shapes
+// while always keeping tautology assertions (expect(true).toBe(true), etc.):
+//  1. verdict: 'pass' inside an assertion matcher (e.g. expect(x).toEqual({ verdict: 'pass' }))
+//     on the same line or within the preceding 3 lines of a multi-line matcher.
+//  2. imperative default-then-flip (e.g. s.Verdict = "PASS" followed within 10 lines
+//     by a conditional flip to FAIL/ERROR/false).
+func isBenignP11Line(lines []string, idx int) bool {
+	line := lines[idx]
+	if p11TautologyRE.MatchString(line) {
+		return false
+	}
+	// Check same line and up to 3 preceding lines for an enclosing assertion matcher.
+	start := idx - 3
+	if start < 0 {
+		start = 0
+	}
+	for i := start; i <= idx; i++ {
+		if p11MatcherCtxRE.MatchString(lines[i]) {
+			return true
+		}
+	}
+	// Look ahead up to 10 lines for an imperative conditional flip to fail/error/false.
+	end := idx + 10
+	if end >= len(lines) {
+		end = len(lines) - 1
+	}
+	for i := idx + 1; i <= end; i++ {
+		if p11FailFlipRE.MatchString(lines[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// Structural detectors for P13-assertion-free-test (file-level advisory check).
 var (
 	jsTestDefRE   = regexp.MustCompile(`\b(?:test|it)\s*\(`)
-	jsAssertRE    = regexp.MustCompile(`\b(?:expect|assert|should|strictEqual|deepEqual|deepStrictEqual|notEqual|fail)\s*[.(]|\.(?:toBe|toEqual|toContain|toMatch|toThrow|toHave|toBeVisible|toBeHidden|toBeTruthy|toBeFalsy|toBeDefined|toBeUndefined|toBeNull|toHaveCount|toHaveText|toHaveURL|toHaveTitle|toHaveAttribute|toHaveScreenshot|rejects|resolves)\b`)
+	jsAssertRE    = regexp.MustCompile(`\b(?:expect|assert|should|strictEqual|deepEqual|deepStrictEqual|notEqual|fail)\s*[.(]|\b(?:assert|require|expect|check|ensure|verify|must|need)[A-Z_][A-Za-z0-9_]*\s*\(|\bthrow\s+new\s+Error\b|\.(?:toBe|toEqual|toContain|toMatch|toThrow|toHave|toBeVisible|toBeHidden|toBeTruthy|toBeFalsy|toBeDefined|toBeUndefined|toBeNull|toHaveCount|toHaveText|toHaveURL|toHaveTitle|toHaveAttribute|toHaveScreenshot|rejects|resolves)\b`)
 	pyTestDefRE   = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+test_[A-Za-z0-9_]+\s*\(`)
-	pyAssertRE    = regexp.MustCompile(`\bassert\b|\bself\.assert[A-Za-z0-9_]*\s*\(|\bpytest\.(?:raises|fail|warns|approx)\b|\bassert_[a-z0-9_]+\s*\(`)
+	pyAssertRE    = regexp.MustCompile(`\bassert\b|\bself\.assert[A-Za-z0-9_]*\s*\(|\bpytest\.(?:raises|fail|warns|approx)\b|\b(?:assert|require|expect|check|ensure|verify|must|need)_[a-z0-9_]+\s*\(|\b(?:check|ensure|need|verify|require)\s*\(|\braise\s+(?:AssertionError|ValueError|RuntimeError|Exception)\b`)
 	goTestDefRE   = regexp.MustCompile(`(?m)^func\s+Test[A-Za-z0-9_]+\s*\(\s*[a-zA-Z_][a-zA-Z0-9_]*\s+\*testing\.T\s*\)`)
-	goAssertRE    = regexp.MustCompile(`\b[a-zA-Z_][a-zA-Z0-9_]*\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:assert|require)\.[A-Za-z0-9_]+\s*\(|\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*t\s*[,)]`)
+	goAssertRE    = regexp.MustCompile(`\b[a-zA-Z_][a-zA-Z0-9_]*\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:assert|require)\.[A-Za-z0-9_]+\s*\(|\b(?:assert|require|expect|check|ensure|verify|must|need)[A-Z][A-Za-z0-9_]*\s*\(|\bpanic\s*\(|\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*t\s*[,)]`)
 )
 
 // isAssertionFreeTest reports whether test file f defines at least one test case
@@ -195,6 +238,7 @@ func demoFiles(root string, scan []string) []string {
 func runDecayPatterns(ctx *Context, args []string) int {
 	mode := "staged"
 	warnOnly := false
+	strictP13 := false
 	var explicit []string
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -208,6 +252,8 @@ func runDecayPatterns(ctx *Context, args []string) int {
 			}
 		case "--warn":
 			warnOnly = true
+		case "--strict-p13":
+			strictP13 = true
 		case "-h", "--help":
 			fmt.Fprint(ctx.Stdout, scriptHelp["check-decay-patterns"])
 			return 0
@@ -275,6 +321,7 @@ func runDecayPatterns(ctx *Context, args []string) int {
 	}
 
 	var findings []string
+	var advisoryFindings []string
 	for _, p := range decayPatterns {
 		targets := scan
 		if p.files != nil {
@@ -288,8 +335,12 @@ func runDecayPatterns(ctx *Context, args []string) int {
 				// A binary file: GNU grep prints no lines for it.
 				continue
 			}
-			for n, line := range textLines(data) {
+			lines := textLines(data)
+			for n, line := range lines {
 				if !p.re.MatchString(line) {
+					continue
+				}
+				if p.skipLine != nil && p.skipLine(lines, n) {
 					continue
 				}
 				key := fmt.Sprintf("%s:%d:%s", f, n+1, p.id)
@@ -308,19 +359,38 @@ func runDecayPatterns(ctx *Context, args []string) int {
 		if isAssertionFreeTest(f, data) {
 			key := fmt.Sprintf("%s:1:P13-assertion-free-test", f)
 			if !allowed(key) {
-				findings = append(findings, key+":Pattern 13 (assertion-free test): test file defines test cases but contains zero assertions or failure checks (e.g., console.log/print-only E2E spec). Assert semantic outcomes and pair with negative controls. See practices/test-fidelity.md and practices/red-team-protocol.md.")
+				msg := key + ":Pattern 13 (assertion-free test, advisory): test file defines test cases but contains no obvious assertion or helper call (e.g., console.log/print-only E2E spec). Assert semantic outcomes or allowlist if assertions live in an imported harness. See practices/test-fidelity.md and practices/red-team-protocol.md."
+				if strictP13 {
+					findings = append(findings, msg)
+				} else {
+					advisoryFindings = append(advisoryFindings, msg)
+				}
 			}
 		}
 	}
 
+	if len(findings) == 0 && len(advisoryFindings) == 0 {
+		fmt.Fprintf(w, "check-decay-patterns: OK — no soft-hardening patterns detected in %d file(s).\n", len(scan))
+		return 0
+	}
 	if len(findings) == 0 {
-		fmt.Fprintln(w, "check-decay-patterns: OK — no soft-hardening patterns detected in scan set.")
+		fmt.Fprintf(w, "check-decay-patterns: 0 blocking, %d advisory finding(s) across %d file(s) (pass --strict-p13 to fail on P13)\n\n", len(advisoryFindings), len(scan))
+		fmt.Fprint(w, "Each line: <file>:<line>:<pattern-id>:<guidance>\n\n")
+		for _, f := range advisoryFindings {
+			fmt.Fprintln(w, f)
+		}
 		return 0
 	}
 	fmt.Fprintf(w, "check-decay-patterns: %d finding(s) in scan set\n\n", len(findings))
 	fmt.Fprint(w, "Each line: <file>:<line>:<pattern-id>:<guidance>\n\n")
 	for _, f := range findings {
 		fmt.Fprintln(w, f)
+	}
+	if len(advisoryFindings) > 0 {
+		fmt.Fprintf(w, "\nAdvisory (%d finding(s); pass --strict-p13 to fail on P13):\n", len(advisoryFindings))
+		for _, f := range advisoryFindings {
+			fmt.Fprintln(w, f)
+		}
 	}
 	fmt.Fprint(w, "\n",
 		"If a finding is intentional + reviewed, allowlist by adding\n",

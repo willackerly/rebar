@@ -32,7 +32,7 @@ var jtbdSections = []string{"Why this exists", "Who needs this", "Scenarios"}
 var (
 	bddFeatureRefRE    = regexp.MustCompile(`(?:product/features|features)/[A-Za-z0-9._/-]+\.feature`)
 	personaRefRE       = regexp.MustCompile(`product/personas/[A-Za-z0-9._/-]+\.md`)
-	featureContractRE  = regexp.MustCompile(`CONTRACT:([A-Za-z0-9][A-Za-z0-9_.-]*)`)
+	featureContractRE  = regexp.MustCompile(`CONTRACT:([A-Za-z0-9][A-Za-z0-9_./:-]*)`)
 	contractStatusRE   = regexp.MustCompile(`(?m)^\*{0,2}Status:\*{0,2}[[:space:]]*([A-Za-z-]+)`)
 )
 
@@ -133,6 +133,21 @@ func runJTBDPresence(ctx *Context, args []string) int {
 		}
 	}
 
+	// Also recognize feature links listed in TRACEABILITY.md / JTBD.md indexes.
+	for _, relIdx := range []string{"TRACEABILITY.md", "product/TRACEABILITY.md", "docs/TRACEABILITY.md", "JTBD.md", "product/JTBD.md"} {
+		if idxData, err := os.ReadFile(filepath.Join(ctx.Root, filepath.FromSlash(relIdx))); err == nil {
+			idxBody := stripCommentsAndFences(string(idxData))
+			for _, ref := range uniqueMatches(bddFeatureRefRE, idxBody) {
+				citedFeatures[ref] = true
+				citedFeatures[filepath.Base(ref)] = true
+			}
+			for _, ref := range uniqueMatches(personaRefRE, idxBody) {
+				citedPersonas[ref] = true
+				citedPersonas[filepath.Base(ref)] = true
+			}
+		}
+	}
+
 	// Reverse traceability: product/features/*.feature (or features/*.feature) -> Contract.
 	featureFiles := findMatchingRelFiles(ctx.Root, []string{"product/features", "features"}, ".feature")
 	var allFeatureBodies strings.Builder
@@ -153,8 +168,9 @@ func runJTBDPresence(ctx *Context, args []string) int {
 
 		linked := citedFeatures[rel] || citedFeatures[filepath.Base(rel)]
 		for _, m := range featureContractRE.FindAllStringSubmatch(text, -1) {
-			cid := trimContractVersion(m[1])
-			if contractIDs[cid] || contractIDs[m[1]] {
+			rawID := stripContractNamespace(m[1])
+			cid := trimContractVersion(rawID)
+			if contractIDs[cid] || contractIDs[rawID] || contractIDs[m[1]] {
 				linked = true
 			} else {
 				fmt.Fprintf(w, "BROKEN-FEATURE-CONTRACT: %s — references missing contract %s\n", rel, m[1])
@@ -162,8 +178,7 @@ func runJTBDPresence(ctx *Context, args []string) int {
 			}
 		}
 		if !linked {
-			fmt.Fprintf(w, "UNLINKED-FEATURE: %s — no contract links this BDD feature (cite it in a contract's **Source:** or tag # %s<ID>)\n", rel, contracts.Marker)
-			traceIssues++
+			fmt.Fprintf(w, "WARN: UNLINKED-FEATURE: %s — no contract or TRACEABILITY/JTBD index links this BDD feature (cite it in a contract's **Source:** or tag # %s<ID>)\n", rel, contracts.Marker)
 		}
 	}
 
@@ -287,6 +302,16 @@ func findMatchingRelFiles(root string, dirs []string, suffix string) []string {
 	return out
 }
 
+// stripContractNamespace removes optional leading "<repo>/" or "<namespace>:"
+// qualifiers from a CONTRACT: reference (e.g. "myrepo/SYNC.1.0" -> "SYNC.1.0").
+func stripContractNamespace(raw string) string {
+	s := raw
+	if i := strings.LastIndexAny(s, "/:"); i >= 0 {
+		s = s[i+1:]
+	}
+	return s
+}
+
 func trimContractVersion(id string) string {
 	// Strip trailing .MAJOR.MINOR (e.g. BLOBSTORE.1.0 -> BLOBSTORE).
 	parts := strings.Split(id, ".")
@@ -314,7 +339,8 @@ func contractHasCodeRef(root, id, archDir string) bool {
 	excludeDirs := sourcescan.ScopeFor(root).ExcludeDirs
 	files := sourcescan.Filter{Include: registrySourceGlobs, ExcludeDirs: excludeDirs}.Files(root, []string{"."})
 	skipPrefix := "./" + contracts.NormDir(archDir) + "/"
-	needle := contracts.Marker + id
+	// Match both bare CONTRACT:<id> and namespaced CONTRACT:<repo>/<id> or CONTRACT:<ns>:<id>.
+	refRE := regexp.MustCompile(regexp.QuoteMeta(contracts.Marker) + `(?:[A-Za-z0-9_./-]+[:/])?` + regexp.QuoteMeta(id) + `\b`)
 	for _, f := range files {
 		if strings.HasPrefix(f.Display, skipPrefix) {
 			continue
@@ -323,7 +349,7 @@ func contractHasCodeRef(root, id, archDir string) bool {
 		if err != nil {
 			continue
 		}
-		if bytes.Contains(data, []byte(needle)) {
+		if refRE.Match(data) {
 			return true
 		}
 	}
