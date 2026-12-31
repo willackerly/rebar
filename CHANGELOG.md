@@ -22,6 +22,89 @@ _Nothing yet._
 
 ---
 
+## v4.1.0-alpha.1 — 2026-12-31
+
+Lab Candidate (`lc/v4.1`) pre-release for fleet review and side-by-side testing
+prior to cutting `v4.1.0` on `main`. Install side by side without switching your
+active release via:
+`curl -fsSL https://raw.githubusercontent.com/willackerly/rebar/v4.1.0-alpha.1/setup-rebar.sh | bash -s -- v4.1.0-alpha.1 --no-switch`.
+
+### Collapsed Read-Only MCP v2.0 (`CONTRACT:S3-MCP-SERVER.2.0`)
+- **5 bounded, strictly read-only MCP tools** replace `O(repos × roles)`
+  per-agent tool sprawl by default: `ask(repo, role, question, verbose?)`,
+  `rebar_practice_read(name)`, `rebar_gate_checklist(archetype)`,
+  `rebar_audit(repo)`, and `rebar_check(repo, pre_commit?)` (runs with
+  `SKIP_STEWARD=1` so zero report files are mutated).
+- **Hard security invariant:** zero write, commit, merge, deploy, or
+  human-approval tools exist in MCP (`ReadOnlyHint=true`,
+  `DestructiveHint=false`, path-traversal rejection, registered-repo allowlist).
+- **Backward compatibility:** legacy `ask_<repo>_<role>` tool calls continue
+  working transparently via middleware aliasing, and `--expand-ask-tools`
+  restores v1.0 `tools/list` when explicitly requested.
+
+### High-ROI Anti-Toy, Anti-Skip & Traceability Enforcement
+- **End-to-end `Persona → JTBD → BDD .feature → Contract → Code` tie-through**
+  in `rebar run check-jtbd-presence` (`BROKEN-BDD-REF`, `BROKEN-PERSONA-REF`,
+  `UNLINKED-FEATURE`, `BROKEN-FEATURE-CONTRACT`, `UNLINKED-PERSONA`,
+  `UNIMPLEMENTED-BDD-CONTRACT`; backward-compatible on repos without `product/`
+  or `.feature` files).
+- **Mechanical test-fidelity / anti-toy / anti-skip decay checks** in
+  `rebar run check-decay-patterns`:
+  - `P9-browser-security-override` — bans `--unsafely-treat-insecure-origin-as-secure`,
+    `--disable-web-security`, `--allow-running-insecure-content`, and
+    `--ignore-certificate-errors`.
+  - `P10-silent-skip-live-test` — fails closed on silent skips (`t.Skip`,
+    `test.skip`, `pytest.skip`) in live/E2E/integration/airgap/smoke tests when
+    services are unreachable or unconfigured.
+  - `P11-hardcoded-pass-verdict` — flags tautology assertions (`expect(true).toBe(true)`,
+    `assert.True(t, true)`) and hardcoded harness pass/green verdicts.
+  - `P12-toy-or-fake-airgap-bypass` — flags `?demo=1`/`?mock=1` shortcuts and
+    in-app fake offline/air-gap toggles (`fakeAirgap`, `mockOffline`,
+    `OFFLINE_MODE=true`).
+  - `P13-assertion-free-test` — flags JS/TS, Python, and Go (`*testing.T`) test
+    files that define test cases with zero assertions or failure checks.
+- **Public-repo hygiene & clean-room verification:** native
+  `rebar run check-hygiene` (optional local `~/.config/rebar/private-blocklist.txt`,
+  RFC-1918/Tailscale IPs, personal home paths, emails, secrets, `--binary`
+  string scanning, `--no-waivers`), `scripts/check-public-hygiene.sh`,
+  `rebar check --clean-room`, `check-fix-commit` (Gate G: `Reproduced on:`),
+  and `check-bypass-flags` (Gate I: `Bypass tickets:`).
+- **Audit & freshness noise reduction:** `rebar audit` honors
+  `source_exclude_dirs`, includes `.mjs` contract headers, requires identifier
+  boundaries for bare JS skip markers (`os.Exit(79)` no longer false-matches
+  `xit(`), supports polyglot static skip markers (`@pytest.mark.skip`,
+  `@unittest.skip`, `#[ignore]`), and `check-freshness` ignores inbox-only
+  commits while flagging unanchored markdown files cleanly.
+
+### Practices, Thin Skills & Publication Red-Team
+- **New & upgraded practices (net `-1` practice doc via One-in-One-out trims):**
+  - `practices/red-team-protocol.md` + `agents/subagent-prompts/red-team.md`:
+    mandatory periodic independent cross-family adversarial audits and upgraded
+    Persona 4 (Fidelity & Anti-Toy Auditor).
+  - `practices/airgap-verification.md`: VMs-as-SOP for arbitrary DDIL &
+    multi-node chaos testing (KVM/Hyper-V/`vz` isolated VMs, `tc netem`, virtual
+    NIC link cuts e.g. `virsh domif-setlink`, escape-probe negative controls,
+    packet capture, cold boot, skewed clocks).
+  - `practices/test-fidelity.md`: graduated `draft` → `enforced`, 4-rung
+    verification receipt scale (`Built | Works on real parts | A person did it |
+    Survived a day`), worst-first reporting, Real-App Anti-Wrapper,
+    Non-Loopback Real-Env, and Resource/Soak Hygiene gates.
+  - `practices/ux-restraint.md`: 1-JTBD-per-view (`<5s` glance), Phase-0
+    wireframes, anti-wall-of-boxes progressive disclosure, and Dual Visual
+    Review Gate.
+  - `practices/publication-red-team.md` + `rebar paper-lint`: `P1–P8` writing
+    paradigms, `LC`/`RC`/`main` claim discipline, and `RT-1..RT-5` five-pass
+    Blank-Context + Open-Box publication red-team protocol.
+  - Folded `practices/federation-outbox.md` into `practices/federation.md`,
+    trimmed `TODO.md`, fixed `practices/e2e-testing.md` heading collision, and
+    cleared 14 resolved historical memos from `inbox/` in HEAD (preserved in
+    git history).
+- **Thin pointer skills & CLI:** added `rebar-prove-real-use` and
+  `rebar-ux-restraint` skills plus `rebar sync-skills` (`--dir`, `--user`,
+  `--check`, `--dry-run`, preserving custom non-`rebar-*` skills).
+
+---
+
 ## v4.0.2 — 2026-12-16
 
 Repairing a drifted integrity manifest. Reported on v4.0.0 by a repo that
