@@ -196,7 +196,7 @@ discipline applies (CHARTER §1.6):
 |---------|-------|
 | Who consumes what | `CONSUMES.md` (per-repo, opt-in declaration) |
 | Outbox of pending change notifications | `architecture/.state/pending-notifications.md` |
-| Outbox schema | `practices/federation-outbox.md` |
+| Outbox schema | `practices/federation.md` (§ Outbox File Schema) |
 | Owner-side scripts | `scripts/{scan-consumers,flush-notifications,check-version-bump}.sh` |
 | Consumer-side commands | `rebar contract drift-check`, `rebar contract upstream` |
 | Status surfacing | `rebar status` shows pending notifications |

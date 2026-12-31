@@ -197,7 +197,7 @@ Utilities (`rebar run <name>`, not part of a suite): `refresh-context`
 (long-running peer-inbox watcher; never wire it into CI), `agent-health`
 (`checkpoint|heartbeat|metric|rmse` for worktree agents), `rebar-doc`
 (resolver for `rebar:<kind>/<name>` refs; also `rebar doc`), `scan-consumers`
-and `flush-notifications` (federation, [practices/federation-outbox.md](../practices/federation-outbox.md)),
+and `flush-notifications` (federation, [practices/federation.md](../practices/federation.md)),
 `check-version-bump` (post-commit contract-version notices).
 
 A project's own copy of one of rebar's old scripts (`scripts/check-todos.sh`

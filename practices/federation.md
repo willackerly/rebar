@@ -334,6 +334,47 @@ right path is usually a smaller, more honest version of the proposal.
 
 ---
 
+## Outbox File Schema (`pending-notifications.md`)
+
+> Format identifier: `rebar-pending-notifications-v1`
+
+The federation outbox at `architecture/.state/pending-notifications.md` is
+auto-populated by `rebar run check-version-bump` (post-commit hook) and
+consumed by `rebar run flush-notifications` (manual flush).
+
+### File Structure
+
+```markdown
+# Pending Consumer Notifications
+
+<!-- format: rebar-pending-notifications-v1 -->
+
+## <CONTRACT_ID>: <OLD_VERSION> → <NEW_VERSION>
+- **detected:** <ISO-8601 UTC timestamp>
+- **status:** pending | sent | dropped
+- **commit:** <short SHA>
+- **old_path:** <path to pre-bump contract file>
+- **new_path:** <path to post-bump contract file>
+- **severity:** auto | breaking | additive | patch | doc-only
+```
+
+### Field Reference & Lifecycle
+
+| Field | Set by | Notes |
+|---|---|---|
+| `detected` | `rebar run check-version-bump` | UTC ISO-8601 timestamp when rename was observed |
+| `status` | `check-version-bump` (`pending`) → `flush-notifications` (`sent` / `dropped`) | `pending` surfaces in `rebar status`; owners may manually set `dropped` or delete an entry to suppress dispatch |
+| `commit` | `check-version-bump` | Short SHA that introduced the bump |
+| `old_path` / `new_path` | `check-version-bump` | Audit trail paths before/after bump |
+| `severity` | `check-version-bump` (`auto`) / `flush-notifications` | `auto` defers to flush-time inference; override manually with `breaking \| additive \| patch \| doc-only` |
+
+`rebar run check-version-bump` is append-only (never rewrites existing entries,
+avoiding merge/concurrency races) and v1 `flush-notifications` dispatches one FR
+per bump per consumer without auto-coalescence. Plain Markdown headings keep
+the queue human-scannable and grep/awk-friendly (CHARTER §1.3).
+
+---
+
 ## See also
 
 - [`CHARTER.md`](../CHARTER.md) §1.6 + §2.10 — the load-bearing rules
@@ -342,4 +383,3 @@ right path is usually a smaller, more honest version of the proposal.
 - [`feedback/2026-04-28-cross-repo-contract-federation.md`](../feedback/2026-04-28-cross-repo-contract-federation.md) — design source + 7 open-question resolutions
 - [`feedback/2026-04-28-auto-federation-experiment.md`](../feedback/2026-04-28-auto-federation-experiment.md) — proposal for next push (opportunistic auto-federation)
 - [`templates/project-bootstrap/CONSUMES.md`](../templates/project-bootstrap/CONSUMES.md) — format spec
-- [`practices/federation-outbox.md`](federation-outbox.md) — outbox file schema

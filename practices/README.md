@@ -9,8 +9,7 @@ Reference guides for specific workflows. AGENTS.md contains the mandatory founda
 | [Session Lifecycle](session-lifecycle.md) | Starting, checkpointing, or ending a session; marathon sessions |
 | [Peer-Inbox Watching](inbox-watch.md) | Coordination phases with federated peer repos exchanging inbox memos — live deposit notifications |
 | [Inbox Protocol](inbox-protocol.md) | Writing the memos themselves — naming grammar, type vocabulary, confidence labels, crossed-memo handling; when a memo beats a synchronous ask |
-| [Federation](federation.md) | Owning or consuming contracts across repos; the four principles |
-| [Federation Outbox](federation-outbox.md) | Notifying consumers when owned contracts change |
+| [Federation](federation.md) | Owning or consuming contracts across repos; the five principles and `pending-notifications.md` outbox schema |
 | [Test Fidelity](test-fidelity.md) | Judging what a test actually proves; verification receipt rungs; UAKS; Real-App Anti-Wrapper, Non-Loopback Real-Env, Soak, and P9–P13 anti-toy/anti-skip gates |
 | [Air-Gap & DDIL Verification](airgap-verification.md) | Proving offline/DDIL operation via isolated VMs (`tc netem` + virtual NIC link cuts), escape probes, packet capture, cold boot, and skewed clocks |
 | [Spike-First Contracts](spike-first-contracts.md) | Writing a contract when the design is still uncertain |

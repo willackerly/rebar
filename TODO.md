@@ -27,9 +27,6 @@ This file holds short-horizon work actively in flight or awaiting maintainer sig
 
 ## P2 — Maintainer Queue
 
-- [ ] **Public `inbox/` archive decision:** Confirm whether the 14 resolved
-      historical memos in `inbox/` should be archived into `inbox/archive/`
-      (keeping `inbox/` clean on the public repo).
 - [ ] **`rebar inbox` vs `ask inbox` naming** — sign-off needed before building
       pull-with-memory inbox CLI.
 - [ ] **Emit canonical `Status:` regex from tooling** so docs cannot drift from
