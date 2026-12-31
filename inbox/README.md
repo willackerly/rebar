@@ -1,2 +1,4 @@
-# Peer inbox — dated append-only memos from sibling repos land here.
-# Convention: rebar:convention/peer-inbox · Watcher: scripts/inbox-watch.sh (federation Principle 5).
+# Peer inbox — dated append-only memos (PUBLIC repository).
+# Convention: rebar:convention/peer-inbox · Watcher: rebar run inbox-watch (federation Principle 5).
+# Guardrail: this repository is PUBLIC. Never commit private repository names, internal codenames,
+# private LAN IPs, or personal PII into inbox/. Pre-v4 memos here are historical archive only.

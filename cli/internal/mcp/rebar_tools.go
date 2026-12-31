@@ -299,7 +299,7 @@ Skip (Low/Zero ROI here): In-process-only mock approvals; 3-reviewer triad on 1-
 	"ui": `Archetype: Web App / Browser UI / Compliance Studio
 Mandatory 3 High-ROI Gates:
   1. Dual Visual Review Gate (practices/ux-restraint.md: 1 JTBD <5s, Phase-0 wireframes, >=70% focal canvas, <=3 cues/node, zero duplicate card grids; Desktop 1440x900 + true CDP Mobile 390x844 + themes inspected directly as PNGs)
-  2. Real-App, Non-Loopback Browser E2E (real production app, zero toy wrappers, real LAN/TLS origin, zero browser-security override flags P9, zero silent-skip live tests P10)
+  2. Real-App, Non-Loopback Browser E2E (real production app, zero toy wrappers/?demo=1, real LAN/TLS origin, zero browser-security override flags P9, zero silent-skip live tests P10, zero hardcoded pass / assertion-free specs P11–P13)
   3. Prod Bundle Audit (zero test hooks in dist/) + Anti-Goodhart Skip/Deleted-Test Ledger
 Skip (Low/Zero ROI here): Throwaway /tmp component wrappers; committing >1 MiB PNGs to git; CONTRACT: headers on trivial internal glue.`,
 
@@ -340,7 +340,7 @@ Skip (Low/Zero ROI here): Discrete-pose-only checks; scalar metric-only PASS; pr
 
 	"bundle": `Archetype: Air-Gapped Enterprise Bundle & Operator CLI
 Mandatory 3 High-ROI Gates:
-  1. Provable Topological Air-Gap (practices/airgap-verification.md: isolated VM/bridge zero host route, zero shared folders, escape-probe negative control, packet capture, cold boot, skewed clock) + Clean-Room Archive Smoke
+  1. Provable Topological Air-Gap & VM DDIL Chaos (practices/airgap-verification.md: isolated KVM/Hyper-V/vz VMs, tc netem + virtual NIC link cuts e.g. virsh domif-setlink, zero host-NIC mutations, zero shared folders, escape-probe negative control, packet capture, cold boot, skewed clock) + Clean-Room Archive Smoke
   2. Zero-Waiver Hygiene (check-hygiene --no-waivers --binary) + Fresh-Install Isolated $HOME Smoke
   3. Fresh-Eyes Flag/Permission Audit + Operator UI/Deck Dual Visual Review Gate (practices/ux-restraint.md)
 Skip (Low/Zero ROI here): App-checkbox air-gap theater; simulator-only approvals; duplicate manual allowlists.`,
@@ -348,9 +348,10 @@ Skip (Low/Zero ROI here): App-checkbox air-gap theater; simulator-only approvals
 
 const receiptRungFooter = `
 
-Universal Receipt Standard (practices/test-fidelity.md):
+Universal Receipt Standard (practices/test-fidelity.md & practices/red-team-protocol.md):
 - Report worst-first: longest run duration, failures, and next blocker BEFORE pass counts.
-- Declare achieved verification rung: Built | Works on real parts | A person did it | Survived a day.`
+- Declare achieved verification rung: Built | Works on real parts | A person did it | Survived a day.
+- Run periodic independent cross-family adversarial audits + rebar run check-decay-patterns --all (P1–P13).`
 
 func (s *Server) gateChecklistTool() sdk.ToolHandlerFor[gateChecklistInput, any] {
 	return func(_ context.Context, _ *sdk.CallToolRequest, in gateChecklistInput) (*sdk.CallToolResult, any, error) {

@@ -4,12 +4,11 @@
 
 ---
 
-## Test Fidelity Ladder
+## Journey-Driving Ladder (L1–L4)
 
-Not all E2E tests are equal. A test that calls the API directly and one
-that clicks through the UI like a human are testing fundamentally different
-things. Declare the fidelity level for each user journey so there's no
-ambiguity about what's actually covered.
+Not all E2E tests drive the application at the same layer. Declare the
+journey-driving level for each user flow (and declare its verification
+fidelity rung per [`practices/test-fidelity.md`](test-fidelity.md)):
 
 | Level | Name | What It Tests | When to Use |
 |-------|------|---------------|-------------|

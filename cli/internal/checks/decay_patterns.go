@@ -74,10 +74,72 @@ var decayPatterns = []decayPattern{
 	},
 	{
 		id:      "P10-silent-skip-live-test",
-		re:      regexp.MustCompile(`(?i)(t\.Skipf?|test\.skip|it\.skip|pytest\.skip|unittest\.skip)[[:space:]]*\([^)]*(unreachable|not[[:space:]]+running|connection[[:space:]]+refused|unavailable|offline|no[[:space:]]+server|cannot[[:space:]]+connect|dial[[:space:]]+tcp)`),
-		message: "Pattern 10 (silent-skip live test): live/E2E/integration/airgap tests must fail closed when the system under test is unreachable — silently skipping turns a broken environment into a false green. See practices/test-fidelity.md Gate 4.",
+		re:      regexp.MustCompile(`(?i)(t\.Skipf?|test\.skip|it\.skip|pytest\.skip|unittest\.skip)[[:space:]]*\([^)]*(unreachable|not[[:space:]]+running|not[[:space:]]+configured|connection[[:space:]]+refused|unavailable|offline|no[[:space:]]+(server|network|cluster|endpoint)|cannot[[:space:]]+connect|dial[[:space:]]+tcp|missing[[:space:]]+(env|cred|token|url)|skipping[[:space:]]+(live|e2e|integration))`),
+		message: "Pattern 10 (silent-skip live test): live/E2E/integration/airgap tests must fail closed when the system under test is unreachable or unconfigured — silently skipping turns a broken environment into a false green. See practices/test-fidelity.md Gate 4.",
 		files:   liveTestFiles,
 	},
+	{
+		id:      "P11-hardcoded-pass-verdict",
+		re:      regexp.MustCompile(`(?i)(expect[[:space:]]*\([[:space:]]*(true|1)[[:space:]]*\)[[:space:]]*\.[[:space:]]*(toBe[[:space:]]*\([[:space:]]*(true|1)[[:space:]]*\)|toBeTruthy[[:space:]]*\([[:space:]]*\))|assert\.True[[:space:]]*\([^,]+,[[:space:]]*true[[:space:]]*\)|assertEqual[[:space:]]*\([[:space:]]*1[[:space:]]*,[[:space:]]*1[[:space:]]*\)|^[[:space:]]*assert[[:space:]]+True([[:space:]]*(#.*)?)?$|\b(verdict|test_?result|suite_?status|gate_?result|check_?result)[[:space:]]*[:=][[:space:]]*['"](pass|passed|green)['"])`),
+		message: "Pattern 11 (hardcoded pass verdict / tautology assertion): test or harness hardcodes a green verdict instead of asserting real system behavior. Assert actual state/semantics and pair with a negative control. See practices/test-fidelity.md and practices/red-team-protocol.md.",
+		files:   testCodeFiles,
+	},
+	{
+		id:      "P12-toy-or-fake-airgap-bypass",
+		re:      regexp.MustCompile(`(?i)([?&](demo|mock|fake_?offline|fake_?airgap|skip_?auth)=(1|true|yes)\b|\b(fakeAirgap|fake_airgap|mockOffline|mock_offline|simulateOffline|simulate_offline|SIMULATE_AIRGAP|FAKE_AIRGAP)\b|\bOFFLINE_MODE[[:space:]]*[:=][[:space:]]*['"]?(1|true)['"]?)`),
+		message: "Pattern 12 (toy demo / fake air-gap bypass): never route tests through ?demo=1/?mock=1 shortcuts or in-app fake offline/air-gap toggles. Drive the real production app and use VM/netns topological isolation (tc netem / virtual NIC link cuts) for DDIL proof. See practices/test-fidelity.md Gate 3 and practices/airgap-verification.md.",
+		files:   testAndConfigFiles,
+	},
+}
+
+// testCodeFiles picks test/spec source files in scan (never configs or workflows).
+func testCodeFiles(_ string, scan []string) []string {
+	var out []string
+	for _, f := range scan {
+		if globMatch("*.config.*", f) || globMatch(".github/workflows/*", f) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// testAndConfigFiles picks test/spec and test config files (never CI workflows).
+func testAndConfigFiles(_ string, scan []string) []string {
+	var out []string
+	for _, f := range scan {
+		if globMatch(".github/workflows/*", f) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// Structural detectors for P13-assertion-free-test (file-level check).
+var (
+	jsTestDefRE   = regexp.MustCompile(`\b(?:test|it)\s*\(`)
+	jsAssertRE    = regexp.MustCompile(`\b(?:expect|assert|should|strictEqual|deepEqual|deepStrictEqual|notEqual|fail)\s*[.(]|\.(?:toBe|toEqual|toContain|toMatch|toThrow|toHave|toBeVisible|toBeHidden|toBeTruthy|toBeFalsy|toBeDefined|toBeUndefined|toBeNull|toHaveCount|toHaveText|toHaveURL|toHaveTitle|toHaveAttribute|toHaveScreenshot|rejects|resolves)\b`)
+	pyTestDefRE   = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+test_[A-Za-z0-9_]+\s*\(`)
+	pyAssertRE    = regexp.MustCompile(`\bassert\b|\bself\.assert[A-Za-z0-9_]*\s*\(|\bpytest\.(?:raises|fail|warns|approx)\b|\bassert_[a-z0-9_]+\s*\(`)
+	goTestDefRE   = regexp.MustCompile(`(?m)^func\s+Test[A-Za-z0-9_]+\s*\(\s*[a-zA-Z_][a-zA-Z0-9_]*\s+\*testing\.T\s*\)`)
+	goAssertRE    = regexp.MustCompile(`\b[a-zA-Z_][a-zA-Z0-9_]*\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:assert|require)\.[A-Za-z0-9_]+\s*\(|\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*t\s*[,)]`)
+)
+
+// isAssertionFreeTest reports whether test file f defines at least one test case
+// yet contains zero assertion/failure primitives (e.g., console.log-only specs).
+func isAssertionFreeTest(f string, data []byte) bool {
+	switch {
+	case strings.HasSuffix(f, ".go"):
+		return goTestDefRE.Match(data) && !goAssertRE.Match(data)
+	case strings.HasSuffix(f, ".py"):
+		return pyTestDefRE.Match(data) && !pyAssertRE.Match(data)
+	case strings.HasSuffix(f, ".ts"), strings.HasSuffix(f, ".tsx"),
+		strings.HasSuffix(f, ".js"), strings.HasSuffix(f, ".jsx"), strings.HasSuffix(f, ".mjs"):
+		return jsTestDefRE.Match(data) && !jsAssertRE.Match(data)
+	default:
+		return false
+	}
 }
 
 // liveTestFiles picks files in scan whose path marks them as live, E2E,
@@ -234,6 +296,19 @@ func runDecayPatterns(ctx *Context, args []string) int {
 				if !allowed(key) {
 					findings = append(findings, key+":"+p.message)
 				}
+			}
+		}
+	}
+
+	for _, f := range testCodeFiles(root, scan) {
+		data, err := os.ReadFile(rootPath(root, f))
+		if err != nil || hasNULBlock(data) {
+			continue
+		}
+		if isAssertionFreeTest(f, data) {
+			key := fmt.Sprintf("%s:1:P13-assertion-free-test", f)
+			if !allowed(key) {
+				findings = append(findings, key+":Pattern 13 (assertion-free test): test file defines test cases but contains zero assertions or failure checks (e.g., console.log/print-only E2E spec). Assert semantic outcomes and pair with negative controls. See practices/test-fidelity.md and practices/red-team-protocol.md.")
 			}
 		}
 	}
