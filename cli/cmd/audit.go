@@ -208,7 +208,7 @@ func auditStructure(root string) auditResult {
 		fileExists(root, "README.md", "Project README"),
 		fileContains(root, "README.md", "rebar v", "Rebar badge in README"),
 		fileExists(root, "QUICKCONTEXT.md", "QUICKCONTEXT.md"),
-		fileContains(root, "QUICKCONTEXT.md", "last-synced", "QUICKCONTEXT has last-synced date"),
+		fileContainsAny(root, "QUICKCONTEXT.md", []string{"last-synced", "freshness:"}, "QUICKCONTEXT has last-synced or freshness date"),
 		fileExists(root, "TODO.md", "TODO.md"),
 		fileExists(root, "AGENTS.md", "AGENTS.md"),
 		fileExists(root, ".rebarrc", ".rebarrc tier declaration"),
@@ -347,15 +347,16 @@ func auditAccuracy(root string) auditResult {
 
 func auditTesting(root string) auditResult {
 	checks := []checkResult{
-		fileContainsAny(root, "AGENTS.md", []string{"T0", "T1", "T2", "Typecheck", "Targeted", "Package"}, "Testing tiers defined"),
+		fileContainsAny(root, "AGENTS.md", []string{"T0", "T1", "T2", "Tier 0", "Tier 1", "Tier 2", "Tier 3", "Typecheck", "Targeted", "Package"}, "Testing tiers defined"),
 	}
 
-	// Check for skipped tests
+	// Check for static skipped-test markers (JS/TS .skip/xit/xdescribe/xtest/test.fixme,
+	// Python @pytest.mark.skip/@unittest.skip, Rust #[ignore]).
 	skipCount := countSkippedTests(root)
 	checks = append(checks, checkResult{
-		Name:   fmt.Sprintf("No skipped tests (%d found)", skipCount),
+		Name:   fmt.Sprintf("No skipped-test markers (%d file(s) found)", skipCount),
 		Pass:   skipCount == 0,
-		Detail: fmt.Sprintf("%d skipped tests in codebase", skipCount),
+		Detail: fmt.Sprintf("%d test file(s) with static skip markers in codebase", skipCount),
 	})
 
 	return auditResult{Section: "Testing Cascade", Score: scoreChecks(checks), Weight: 10, Checks: checks}
@@ -406,15 +407,18 @@ func hookInstalled(root string) checkResult {
 
 var (
 	auditHeaderGlobs = []string{"*.go", "*.ts", "*.tsx", "*.py", "*.rs", "*.js", "*.mjs"}
-	auditTestGlobs   = []string{"*.test.*", "*_test.*", "*.spec.*"}
-	skippedTestRE    = regexp.MustCompile(`\.skip\(|\.skip\b|xit\(|xdescribe\(|xtest\(`)
+	auditTestGlobs   = []string{"*.test.*", "*_test.*", "*.spec.*", "test_*.py"}
+	// skippedTestRE matches static declarative skip markers across JS/TS,
+	// Python decorators, and Rust #[ignore]. Bare JS skip names (xit/xdescribe/
+	// xtest) require a word boundary so identifiers like os.Exit(79) do not match.
+	skippedTestRE = regexp.MustCompile(`\.skip\(|\.skip\b|\b(?:xit|xdescribe|xtest)\s*\(|\btest\.fixme\s*\(|@pytest\.mark\.skip\b|@unittest\.skip\b|#\[ignore(?:\s*=\s*"[^"]*")?\]`)
 )
 
 // countMatchingFiles counts regular files under root whose base name matches
 // one of nameGlobs and whose contents satisfy match, honoring .rebarrc
 // source_exclude_dirs (plus .git and .claude).
 func countMatchingFiles(root string, nameGlobs []string, match func([]byte) bool) int {
-	excludeDirs := sourcescan.ScopeFor(root).ExcludeDirs
+	excludeDirs := append(sourcescan.ScopeFor(root).ExcludeDirs, ".venv", "venv")
 	walkRoot := root
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		walkRoot = real
@@ -508,7 +512,11 @@ func extractDateFromFile(root, rel string) string {
 	if err != nil {
 		return ""
 	}
-	return extractDate(string(data), "last-synced:")
+	text := string(data)
+	if d := extractDate(text, "last-synced:"); d != "" {
+		return d
+	}
+	return extractDate(text, "freshness:")
 }
 
 func countSkippedTests(root string) int {

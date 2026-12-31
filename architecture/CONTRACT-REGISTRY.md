@@ -10,7 +10,8 @@
 | S1-STEWARD | 1.0 | superseded | — |
 | S1-STEWARD | 2.0 | active | — |
 | S2-ASK-CLI | 1.0 | active | — |
-| S3-MCP-SERVER | 1.0 | active | — |
+| S3-MCP-SERVER | 1.0 | superseded | — |
+| S3-MCP-SERVER | 2.0 | verified | — |
 
 ## Contract Files
 
@@ -19,4 +20,5 @@
 - CONTRACT-S1-STEWARD.2.0.md
 - CONTRACT-S2-ASK-CLI.1.0.md
 - CONTRACT-S3-MCP-SERVER.1.0.md
+- CONTRACT-S3-MCP-SERVER.2.0.md
 

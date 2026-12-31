@@ -1,7 +1,9 @@
 # CONTRACT-S3-MCP-SERVER.1.0
 
+SUPERSEDED BY: CONTRACT-S3-MCP-SERVER.2.0
+
 **Version:** 1.0
-**Status:** active
+**Status:** superseded
 **Owner:** rebar maintainer
 **Type:** Service
 **Cross-repo Promotability:** No — single instance per Claude Code installation

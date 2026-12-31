@@ -101,11 +101,17 @@ type discovery struct{ typ, desc string }
 func Run(ctx *checks.Context, args []string) int {
 	root := ctx.Root
 	dir := contracts.Dir(root)
+	stateDir := root + "/" + dir + "/.state"
+	reportMDPath := root + "/STEWARD_REPORT.md"
+	if custom := stewardStateDir(root); custom != "" {
+		stateDir = root + "/" + custom
+		reportMDPath = stateDir + "/STEWARD_REPORT.md"
+	}
 	s := &scan{
 		ctx:            ctx,
 		root:           root,
 		archDir:        root + "/" + dir,
-		stateDir:       root + "/" + dir + "/.state",
+		stateDir:       stateDir,
 		contractPrefix: config.ContractPrefixFor(root),
 		refPrefix:      contracts.RefPrefix(checks.ContractNamespace(ctx)),
 		generatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
@@ -149,13 +155,13 @@ func Run(ctx *checks.Context, args []string) int {
 		fmt.Fprintf(out, "Steward: %d contracts (%dd/%da/%dt/%dip), %d discoveries, %d/%d enforcement passing\n",
 			sum.total, sum.draft, sum.active, sum.testing, sum.implPresent, sum.discoveries, sum.passing, sum.enfTotal)
 	default:
-		if err := os.WriteFile(s.path(root+"/STEWARD_REPORT.md"), []byte(s.markdown(report, all, enf, sum)), 0o644); err != nil {
+		if err := os.WriteFile(s.path(reportMDPath), []byte(s.markdown(report, all, enf, sum)), 0o644); err != nil {
 			fmt.Fprintln(ctx.Stderr, err)
 			return 1
 		}
 		fmt.Fprintln(out, "Steward scan complete.")
 		fmt.Fprintf(out, "  JSON:     %s/steward-report.json\n", s.stateDir)
-		fmt.Fprintf(out, "  Markdown: %s/STEWARD_REPORT.md\n", root)
+		fmt.Fprintf(out, "  Markdown: %s\n", reportMDPath)
 		fmt.Fprintln(out)
 		fmt.Fprintf(out, "  %d contracts, %d discoveries, %d/%d enforcement passing\n", sum.total, sum.discoveries, sum.passing, sum.enfTotal)
 	}
@@ -709,4 +715,20 @@ func (s *scan) markdown(report object, all []*contract, enf object, sum summary)
 	}
 	w("", "---", "", "_Generated at "+s.generatedAt+" by `rebar run steward`_")
 	return b.String()
+}
+
+// stewardStateDir returns the configured opt-in steward state directory
+// (REBAR_STEWARD_STATE_DIR or .rebarrc steward_state_dir, e.g. ".rebar/state"),
+// or "" when unset/invalid (keeping the legacy <contracts_dir>/.state + root
+// STEWARD_REPORT.md paths).
+func stewardStateDir(root string) string {
+	dir := strings.TrimSpace(config.RCValueOr(root, "steward_state_dir", "REBAR_STEWARD_STATE_DIR", ""))
+	if dir == "" {
+		return ""
+	}
+	dir = filepath.ToSlash(filepath.Clean(dir))
+	if dir == "." || filepath.IsAbs(dir) || dir == ".." || strings.HasPrefix(dir, "../") {
+		return ""
+	}
+	return dir
 }

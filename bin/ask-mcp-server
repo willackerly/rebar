@@ -1,6 +1,6 @@
 #!/bin/sh
 # ask-mcp-server — ASK's MCP server (stdio or HTTP), built into the rebar binary.
-# CONTRACT:S3-MCP-SERVER.1.0
+# CONTRACT:S3-MCP-SERVER.2.0
 #
 # Shim: runs `rebar mcp serve` with the same arguments — the rebar beside this
 # script (through symlinks) if it runs on this machine, else REBAR_BIN, else

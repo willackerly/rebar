@@ -90,4 +90,64 @@ func TestCountSkippedTestsHonorsSourceExcludeDirs(t *testing.T) {
 			t.Errorf("auditTesting score = %d, want 10 (checks: %+v)", res.Score, res.Checks)
 		}
 	})
+
+	t.Run("requires identifier boundary for bare JS skip names and supports polyglot static markers", func(t *testing.T) {
+		cases := []struct {
+			name string
+			file string
+			body string
+			want int
+		}{
+			{"go os.Exit not matched as xit", "example_test.go", "package p\nimport \"os\"\nfunc f() { os.Exit(79) }\n", 0},
+			{"go conditional t.Skip not static skip", "example_test.go", "package p\nfunc f(t T) { t.Skip(\"env\") }\n", 0},
+			{"js bare xit matched", "example.test.js", "x" + "it('a', run);\n", 1},
+			{"ts test.fixme matched", "example.spec.ts", "test." + "fixme('a', run);\n", 1},
+			{"python unittest skip decorator matched", "test_example.py", "@unittest." + "skip(\"x\")\ndef test_a(): pass\n", 1},
+			{"python pytest mark skip decorator matched", "test_example.py", "@pytest.mark." + "skip\ndef test_a(): pass\n", 1},
+			{"rust ignore attribute matched", "lib_test.rs", "#" + "[ignore]\nfn t() {}\n", 1},
+			{"rust ignore with reason matched", "lib_test.rs", "#" + "[ignore = \"slow\"]\nfn t() {}\n", 1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				testutil.WriteFile(t, root, tc.file, tc.body)
+				if got := countSkippedTests(root); got != tc.want {
+					t.Errorf("countSkippedTests(%s) = %d, want %d", tc.file, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("excludes .venv and venv by default even when .rebarrc overrides source_exclude_dirs", func(t *testing.T) {
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".rebarrc", "source_exclude_dirs = node_modules\n")
+		testutil.WriteFile(t, root, ".venv/lib/python3.12/site-packages/pkg/test_dep.py", "@pytest.mark."+"skip\ndef test_a(): pass\n")
+		testutil.WriteFile(t, root, "venv/lib/test_dep2.py", "@unittest."+"skip('x')\ndef test_b(): pass\n")
+		testutil.WriteFile(t, root, "tests/test_real.py", "def test_real(): assert 1 == 1\n")
+
+		if got := countSkippedTests(root); got != 0 {
+			t.Errorf("countSkippedTests with .venv/venv = %d, want 0", got)
+		}
+	})
+}
+
+func TestAuditFreshnessCommentAndTierLabels(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, "README.md", "# app\n> **rebar v4.1.0-alpha.1** | **Tier 2: ADOPTED**\n")
+	testutil.WriteFile(t, root, "QUICKCONTEXT.md", "# QUICKCONTEXT\n<!-- freshness: 2026-12-31 -->\n## What's Next\n")
+	testutil.WriteFile(t, root, "TODO.md", "# TODO\n")
+	testutil.WriteFile(t, root, "AGENTS.md", "# AGENTS\n## Testing\nRun Tier 1 unit and Tier 2 integration tests.\n")
+	testutil.WriteFile(t, root, ".rebarrc", "tier = 2\n")
+	testutil.WriteFile(t, root, ".rebar-version", "v4.1.0-alpha.1\n")
+	testutil.WriteFile(t, root, "METRICS", "metric: 1\n")
+
+	if got := extractDateFromFile(root, "QUICKCONTEXT.md"); got != "2026-12-31" {
+		t.Errorf("extractDateFromFile(freshness comment) = %q, want 2026-12-31", got)
+	}
+	if s := auditStructure(root); s.Score != 10 {
+		t.Errorf("auditStructure score = %d, want 10 (checks: %+v)", s.Score, s.Checks)
+	}
+	if tst := auditTesting(root); tst.Score != 10 {
+		t.Errorf("auditTesting score with Tier 1/Tier 2 = %d, want 10 (checks: %+v)", tst.Score, tst.Checks)
+	}
 }

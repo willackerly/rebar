@@ -180,6 +180,18 @@ type BlobStore interface {
 | POST /api/v1/upload  | Yes      | Active | Auth + size limit |
 -->
 
+## UI & Diagram Restraint (optional — for UI, dashboard, and diagram contracts)
+
+<!-- When this contract specifies a user-facing UI view, dashboard, diagram, or
+     slide series, declare its restraint bounds per `practices/ux-restraint.md`
+     so reviews enforce both layout plumbing and 5-second human clarity.
+
+- **Single `<5s` JTBD:** [Persona] can answer "[one concrete question]" in under 5 seconds.
+- **Phase-0 Wireframe Sign-Off:** 2 distinct low-fi wireframes reviewed before styling/polish; selected option recorded.
+- **Progressive-Disclosure Surface:** Primary focal canvas (`>=70%` desktop viewport, `<=3` cues/node, zero duplicate card grids); detailed specs/ports/logs live in [click-to-inspect drawer / hover tooltip / secondary tab].
+- **Dual Visual Review Gate:** Rendered desktop + mobile PNGs inspected directly for both Layout Plumbing (zero clipping/overflow/overlap/blank canvases) and 5-Second Human Restraint.
+-->
+
 ## Test Requirements
 
 <!-- What must be tested? Contract tests are king. -->

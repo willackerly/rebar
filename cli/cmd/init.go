@@ -18,7 +18,10 @@ import (
 	"github.com/willackerly/rebar/cli/internal/integrity"
 )
 
-var forceInit bool
+var (
+	forceInit  bool
+	publicInit bool
+)
 
 var initCmd = &cobra.Command{
 	Use:   "init",
@@ -29,6 +32,7 @@ var initCmd = &cobra.Command{
 
 func init() {
 	initCmd.Flags().BoolVar(&forceInit, "force", false, "re-generate salt and re-hash (for re-keying after clone)")
+	initCmd.Flags().BoolVar(&publicInit, "public", false, "enable opt-in public-repo hygiene guard (checks_enable = check-hygiene in .rebarrc)")
 	// init handles its own repo root
 	_ = rand.Reader // ensure crypto/rand is imported
 }
@@ -169,10 +173,60 @@ func runInit(cmd *cobra.Command, args []string) error {
 	if bootstrapped > 0 {
 		fmt.Printf("  Bootstrap:  %d v2 file(s) created\n", bootstrapped)
 	}
+	if publicInit {
+		if err := enablePublicHygieneInRC(root); err != nil {
+			return fmt.Errorf("configuring public hygiene in .rebarrc: %w", err)
+		}
+		fmt.Println("  Public:     enabled check-hygiene in .rebarrc (checks_enable)")
+	}
 	fmt.Printf("\nRun 'rebar verify' to check integrity.\n")
 	fmt.Println("Run 'rebar context' to view the Cold Start Quad.")
 
 	return nil
+}
+
+// enablePublicHygieneInRC ensures .rebarrc includes check-hygiene in
+// checks_enable without clobbering existing entries.
+func enablePublicHygieneInRC(root string) error {
+	rcPath := filepath.Join(root, ".rebarrc")
+	data, err := os.ReadFile(rcPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return os.WriteFile(rcPath, []byte("tier = 2\nchecks_enable = check-hygiene\n"), 0o644)
+		}
+		return err
+	}
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != "checks_enable" {
+			continue
+		}
+		body, comment, hasComment := strings.Cut(v, "#")
+		for _, f := range strings.Fields(body) {
+			if strings.TrimSuffix(f, ".sh") == "check-hygiene" {
+				return nil
+			}
+		}
+		updated := strings.TrimSpace(body)
+		if updated == "" {
+			updated = "check-hygiene"
+		} else {
+			updated += " check-hygiene"
+		}
+		if hasComment {
+			lines[i] = fmt.Sprintf("checks_enable = %s # %s", updated, strings.TrimSpace(comment))
+		} else {
+			lines[i] = "checks_enable = " + updated
+		}
+		return os.WriteFile(rcPath, []byte(strings.Join(lines, "\n")), 0o644)
+	}
+	content := strings.TrimRight(string(data), "\n")
+	if content != "" {
+		content += "\n"
+	}
+	content += "checks_enable = check-hygiene\n"
+	return os.WriteFile(rcPath, []byte(content), 0o644)
 }
 
 // bootstrapV2Files creates essential v2 files if they don't exist.

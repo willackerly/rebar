@@ -105,9 +105,8 @@ watcher is reclaimed silently. Your outbound memos sitting in a peer's inbox are
 
 ## Relationship to other practices
 
-- **federation.md** — this is a Principle-4-compliant convenience: the discipline (inbox memos)
-  works with zero automation; the watcher only removes read latency. Nothing may *require* it.
-- **federation-outbox.md** — the outbox flush dispatches notifications to consumers; this practice
-  is the receiving side's ear. Together they close the loop without any shared infrastructure.
+- **federation.md** — this is a Principle-4-compliant convenience: the discipline (inbox memos and
+  the `pending-notifications.md` outbox flush) works with zero automation; the watcher only removes
+  read latency on the receiving side. Nothing may *require* it.
 - **session-lifecycle.md** — the coordination-seat cold-start ritual sweeps held inboxes, then
   arms `rebar run inbox-watch` as a persistent monitor; the watch dies at session end by design.

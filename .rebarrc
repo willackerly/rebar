@@ -3,3 +3,7 @@
 
 # Enforcement tier (1=Partial, 2=Adopted, 3=Enforced)
 tier = 3
+
+# Public-repo hygiene guard: reads any local private blocklist strictly from
+# optional ~/.config/rebar/private-blocklist.txt plus generic LAN-IP/email/PII checks.
+checks_extra_pre_commit = scripts/check-public-hygiene.sh

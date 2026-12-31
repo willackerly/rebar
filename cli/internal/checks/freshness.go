@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -17,6 +18,9 @@ import (
 
 // check-freshness: flag markdown whose currency marker (freshness: or
 // last-synced: YYYY-MM-DD) is older than the threshold. Tier 2.
+// Supports `freshness: archived`, `freshness: immutable`, per-doc
+// `freshness-ttl: <N>d|immutable`, and opt-in git-diff-aware mode
+// (`freshness: on-ref-change` or `.rebarrc freshness_mode = on-ref-change`).
 // Native port of scripts/check-freshness.sh.
 func init() {
 	register(&Check{Name: "check-freshness", Run: runFreshness})
@@ -26,8 +30,9 @@ func init() {
 var now = time.Now
 
 var (
-	freshnessRE  = regexp.MustCompile(`freshness: [0-9]{4}-[0-9]{2}-[0-9]{2}`)
-	lastSyncedRE = regexp.MustCompile(`last-synced: [0-9]{4}-[0-9]{2}-[0-9]{2}`)
+	freshnessRE    = regexp.MustCompile(`freshness: [0-9]{4}-[0-9]{2}-[0-9]{2}`)
+	lastSyncedRE   = regexp.MustCompile(`last-synced: [0-9]{4}-[0-9]{2}-[0-9]{2}`)
+	freshnessTTLRE = regexp.MustCompile(`freshness-ttl:\s*([0-9]+)d\b`)
 )
 
 func runFreshness(ctx *Context, args []string) int {
@@ -42,6 +47,7 @@ func runFreshness(ctx *Context, args []string) int {
 		maxAge = config.RCValueOr(ctx.Root, "freshness_max_days", "", "14")
 	}
 	limit, limitOK := TestInt(maxAge)
+	defaultMode := strings.ToLower(strings.TrimSpace(config.RCValueOr(ctx.Root, "freshness_mode", "REBAR_FRESHNESS_MODE", "calendar")))
 
 	today := dayOf(now())
 	stale, total, unmarked := 0, 0, 0
@@ -56,7 +62,9 @@ func runFreshness(ctx *Context, args []string) int {
 			unmarked++ // grep finds no marker in a file it cannot read
 			continue
 		}
-		if bytes.Contains(data, []byte("freshness: archived")) {
+		if bytes.Contains(data, []byte("freshness: archived")) ||
+			bytes.Contains(data, []byte("freshness: immutable")) ||
+			bytes.Contains(data, []byte("freshness-ttl: immutable")) {
 			continue
 		}
 		marker, date := "freshness", firstMarkerDate(data, freshnessRE)
@@ -81,8 +89,18 @@ func runFreshness(ctx *Context, args []string) int {
 		if !ok || doc.Unix() == 0 {
 			continue
 		}
+		docLimit, docLimitOK := limit, limitOK
+		if m := freshnessTTLRE.FindSubmatch(data); m != nil {
+			if n, err := strconv.ParseInt(string(m[1]), 10, 64); err == nil {
+				docLimit, docLimitOK = n, true
+			}
+		}
 		age := ageDays(today, doc)
-		if limitOK && age > limit {
+		if docLimitOK && age > docLimit {
+			onRefChange := defaultMode == "on-ref-change" || bytes.Contains(data, []byte("freshness: on-ref-change"))
+			if onRefChange && !hasNonInboxChangesSince(ctx.Root, f.Path) {
+				continue
+			}
 			fmt.Fprintf(w, "STALE (%d days): %s — %s: %s\n", age, f.Display, marker, date)
 			stale++
 		}
@@ -185,4 +203,40 @@ func parseDayIn(s string, loc *time.Location) (time.Time, bool) {
 // day, truncated toward zero, as the script's shell arithmetic does.
 func ageDays(today, doc time.Time) int64 {
 	return (today.Unix() - doc.Unix() + 43200) / 86400
+}
+
+// hasNonInboxChangesSince reports whether any tracked file outside inbox/,
+// .rebar/, or __pycache__ changed in git between the last commit that touched
+// filePath and HEAD. Returns true (fall back to calendar staleness) if root is
+// not a git repo or filePath has no commit history.
+func hasNonInboxChangesSince(root, filePath string) bool {
+	rel, err := filepath.Rel(root, filePath)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return true
+	}
+	rel = filepath.ToSlash(rel)
+	out, err := exec.Command("git", "-C", root, "log", "-1", "--format=%H", "--", rel).Output()
+	if err != nil {
+		return true
+	}
+	docSHA := strings.TrimSpace(string(out))
+	if docSHA == "" {
+		return true
+	}
+	diffOut, err := exec.Command("git", "-C", root, "diff", "--name-only", docSHA+"..HEAD").Output()
+	if err != nil {
+		return true
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(diffOut)), "\n") {
+		p := strings.TrimSpace(line)
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "inbox/") || strings.HasPrefix(p, ".rebar/") ||
+			strings.Contains(p, "/__pycache__/") || strings.HasPrefix(p, "__pycache__/") {
+			continue
+		}
+		return true
+	}
+	return false
 }

@@ -1,8 +1,8 @@
 # QUICKCONTEXT — rebar (main, v4 line)
 
-last-synced: 2026-12-16
-<!-- freshness: 2026-12-16 -->
-**Branch:** main — **`v4.0.2`** 2026-12-16 (Go-native; integrity manifest repair: `rebar commit` re-signs unchanged files and `--prune-missing`, ratchet floors skip superseded entries, `--allow-floor-drop` records an intended floor drop; v4.0.1 added `contract_prefix`); 3.1 line at `v3.1.2` (2026-11-18, security) gets serious security fixes for now (SECURITY.md)
+last-synced: 2026-12-31
+<!-- freshness: 2026-12-31 -->
+**Branch:** `lc/v4.1` — **`v4.1.0-alpha.2`** (Lab Candidate pre-release off `main` `v4.0.2`, keeping `origin/main` untouched for fleet review) — adds v4.1.0 Clusters 1/2/4, `practices/ux-restraint.md`, `practices/airgap-verification.md` (VMs-as-SOP with `tc netem` + virtual NIC link cuts), upgraded `practices/test-fidelity.md` + `practices/red-team-protocol.md` (mandatory periodic independent audits), end-to-end `Persona → JTBD → BDD .feature → Contract → Code` traceability checks, P9–P13 anti-toy/anti-skip decay checks, `rebar-prove-real-use` & `rebar-ux-restraint` thin skills + `rebar sync-skills`, `CONTRACT:S3-MCP-SERVER.2.0` (collapsed `ask` + 4 read-only deterministic `rebar_*` MCP tools), and One-in-One-out trims (`federation-outbox.md` folded into `federation.md`, resolved `inbox/` memos cleared from HEAD); 3.1 line at `v3.1.2` (2026-11-18, security) gets serious security fixes for now (SECURITY.md)
 **Tier:** 3 (ENFORCED) — rebar dogfoods its own methodology
 
 ---

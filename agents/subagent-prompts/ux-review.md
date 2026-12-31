@@ -105,6 +105,25 @@ This dimension catches the class of bugs that are invisible to unit tests
 and hard to spot in static code review — they only appear when a real user
 interacts with the UI in real time.
 
+### 9. Visual Restraint & 5-Second Clarity (Dual Visual Review Gate)
+
+Evaluate against `practices/ux-restraint.md` using real rendered PNGs:
+
+- **Single `<5s` JTBD:** Does the view answer one named question for one named
+  persona in under 5 seconds? Flag views cramming multiple unrelated jobs onto
+  one screen.
+- **Phase-0 wireframe discipline:** For a new view or major overhaul, were 2
+  distinct low-fi wireframes reviewed before polish?
+- **Anti-wall-of-boxes & progressive disclosure:** Does the primary focal canvas
+  own `>= 70%` of the desktop viewport? Does every diagram node/card stay at
+  `<= 3` short visual cues with zero duplicate card grids repeating diagram
+  content? Are specs/ports/logs tucked into drawers or tooltips?
+- **Real topology (diagrams):** Do network/architecture diagrams draw actual
+  links, switches, and gateways while preserving a consistent spatial mental
+  model?
+- **Hard rejection rule:** Reject overcrowded visuals even when layout plumbing
+  (zero clipping/overflow/console errors) passes 100%.
+
 ## Context Files
 
 Read these before starting:
@@ -121,7 +140,7 @@ Read these before starting:
   "scope": "<SCOPE or 'full'>",
   "status": "complete | partial",
   "summary": "One-line overall assessment",
-  "dimensions_reviewed": ["information-architecture", "interaction", "visual", "accessibility", "responsive", "errors", "performance", "interaction-stability"],
+  "dimensions_reviewed": ["information-architecture", "interaction", "visual", "accessibility", "responsive", "errors", "performance", "interaction-stability", "visual-restraint"],
   "findings": [
     {
       "location": "ComponentName.tsx:42",
@@ -143,7 +162,8 @@ Read these before starting:
     "responsive": "strong | adequate | needs-work",
     "error_states": "strong | adequate | needs-work",
     "performance_perception": "strong | adequate | needs-work",
-    "interaction_stability": "strong | adequate | needs-work"
+    "interaction_stability": "strong | adequate | needs-work",
+    "visual_restraint": "strong | adequate | needs-work"
   }
 }
 ```

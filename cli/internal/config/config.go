@@ -274,8 +274,8 @@ var KnownChecks = []string{
 	"check-bypass-flags", "check-compliance", "check-contract-headers",
 	"check-contract-refs", "check-decay-patterns", "check-doc-refs",
 	"check-fix-commit", "check-freshness", "check-ground-truth",
-	"check-jtbd-presence", "check-prefix-uniqueness", "check-todos",
-	"compute-registry", "steward", "sync-bootstrap",
+	"check-hygiene", "check-jtbd-presence", "check-prefix-uniqueness",
+	"check-todos", "compute-registry", "steward", "sync-bootstrap",
 }
 
 // ChecksEnableFor returns the checks the repo at repoRoot force-enables below

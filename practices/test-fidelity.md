@@ -1,13 +1,7 @@
 # Test Fidelity — Practice Guide
 
-**Status:** draft
-**Sources:**
-`feedback/2026-04-22-testing-rigor-six-moments.md` (pdf-signer-web),
-`feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md`
-(filedag),
-`feedback/processed/2026-04-27-user-at-keyboard-story-tier.md` (pdf-signer-web)
-**Enforced by:** `rebar run check-decay-patterns` (P2, P8) + reviewer
-discipline
+**Status:** enforced
+**Enforced by:** `rebar run check-decay-patterns` (P1, P2, P4, P5, P7–P13) + periodic independent adversarial audits ([`practices/red-team-protocol.md`](red-team-protocol.md))
 
 Three repos — pdf-signer-web, filedag, opendockit — independently
 produced the same incident: **every test green, the product broken for
@@ -274,33 +268,85 @@ Corollaries:
 
 ---
 
-## What this doc deliberately does not restate
+## Verification Receipt Rungs (Declare on Every Report)
 
-- **Prohibited skip patterns** (`test.skip`, `xit`, `xdescribe`,
-  unconditional skips) — owned by `conventions.md` → Testing
-  Conventions. The fidelity ladder assumes those are already banned;
-  a skipped test has no rung because it produces no evidence at all.
-- **Speed tiers and E2E infrastructure** (managed stacks, port ranges,
-  Playwright gotchas, the L1–L4 journey-driving ladder) —
-  [`practices/e2e-testing.md`](e2e-testing.md).
-- **Soft-hardening decay patterns** (silenced failures, magic-string
-  gating, plausible env names) —
-  `feedback/2026-04-24-fidelity-decay-soft-hardening-patterns.md`,
-  enforced by `rebar run check-decay-patterns`.
+Every completion receipt, PR summary, or readiness claim MUST declare which
+rung of real-world evidence was actually achieved (never leave the rung
+implicit):
+
+| Declared Rung | Aligned Ladder Rung | What Was Actually Proved |
+|---|---|---|
+| **`Built`** | `tautology` / `surrogate` | Compiles and passes unit/mock tests only. Not proof of real-world behavior. |
+| **`Works on real parts`** | `real-flow` / `mutation-proof` | Compiled binaries, real services, real external validators, and real non-loopback network paths exercised with RED negative controls. |
+| **`A person did it`** | `uaks` | A real user (or zero-bypass UAKS browser run) completed the journey end-to-end in the **real production app** over real LAN/TLS with rendered PNGs inspected. |
+| **`Survived a day`** | `uaks` + soak | Sustained multi-hour / overnight soak with bounded open FDs/sockets, RSS, and goroutines/handles (reported with explicit start/end deltas). |
+
+Report **worst-first** on every receipt: state longest run duration, failures,
+and next blocker *before* test pass totals.
+
+---
+
+## Gate 3 — Real-App Anti-Wrapper & Anti-Toy Rule
+
+Never build a toy, shortcut, query-flag bypass (`?demo=1`, `?mock=1`), or
+parallel demo form wrapper around an existing real application to satisfy a
+verification or demo milestone.
+
+- **Rule:** Verification must drive the **actual production UI, CLI, and
+  API surfaces** that end users operate. If the real app is hard to drive,
+  fix the real app — do not route around it.
+- **Anti-toy / anti-false-green mechanical checks (`check-decay-patterns` P11–P13):**
+  - `P11-hardcoded-pass-verdict` fails closed on tautology assertions
+    (`expect(true).toBe(true)`, `assert.True(t, true)`) and hardcoded harness
+    pass verdicts (`verdict = 'pass'`, `gate_result: 'green'`).
+  - `P12-toy-or-fake-airgap-bypass` fails closed on toy demo query routes
+    (`?demo=1`, `?mock=1`) and fake in-app offline/air-gap toggles
+    (`fakeAirgap`, `mockOffline`, `OFFLINE_MODE=true`).
+  - `P13-assertion-free-test` fails closed on JS/TS, Python, and Go test
+    files that define test cases (`test(`, `def test_`, `func Test`) with
+    zero assertions or failure checks (catching `console.log`-only E2E specs).
+- **Count-only semantic corruption (adversarial audit target):** Mechanical
+  scanners cannot always tell when `expect(rows.length).toBeGreaterThan(0)`
+  or `status === 200` hides corrupted content or inverted business logic.
+  Catch these via mandatory periodic independent cross-family adversarial
+  audits ([`practices/red-team-protocol.md`](red-team-protocol.md)).
+
+---
+
+## Gate 4 — Non-Loopback Real-Env Verification Rule
+
+Loopback-only (`127.0.0.1` / `localhost`) passes systematically hide bugs
+that break immediately for real users: `crypto.subtle` undefined over
+non-loopback HTTP, CORS preflight failures, reverse-proxy `Host`/header
+rewrites, TLS trust errors, and mobile viewport collapses.
+
+- **Rule:** Verify user-facing web and network services over their **real
+  LAN or TLS origin** with valid certificates — never `127.0.0.1`-only and
+  never by disabling browser security.
+- **Mechanical guards (`check-decay-patterns` P9 & P10):**
+  - `P9-browser-security-override` fails closed on browser security cheats
+    (`--unsafely-treat-insecure-origin-as-secure`, `--disable-web-security`,
+    `--allow-running-insecure-content`, `--ignore-certificate-errors`).
+  - `P10-silent-skip-live-test` fails closed when live/E2E/integration/airgap
+    tests silently skip and exit `0` because the target service is
+    unreachable or unconfigured.
+
+---
+
+## Gate 5 — Resource & Soak Hygiene Gate
+
+For any daemon, gateway, proxy, or streaming service, capture before/after
+resource telemetry across a sustained load or soak run (open FDs/sockets,
+RSS MiB, goroutines/handles) and assert bounded steady-state growth before
+claiming `Survived a day`.
 
 ---
 
 ## See also
 
-- [`conventions.md`](../conventions.md) — Testing Conventions
-  (prohibited skip patterns, accepted conditional patterns)
-- [`practices/e2e-testing.md`](e2e-testing.md) — journey-driving
-  ladder (L1–L4), managed test stacks
-- `rebar run check-decay-patterns` — mechanical enforcement (P2
-  inverted assertions, P8 demo/UAKS bypass ban)
-- [`feedback/2026-04-22-testing-rigor-six-moments.md`](../feedback/2026-04-22-testing-rigor-six-moments.md)
-  — the six claim-vs-test asymmetries
-- [`feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md`](../feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md)
-  — the "8/8 green, login broken" incident + REBAR-A…H proposals
-- [`feedback/processed/2026-04-27-user-at-keyboard-story-tier.md`](../feedback/processed/2026-04-27-user-at-keyboard-story-tier.md)
-  — the UAKS tier origin + allowlist rationale
+- [`conventions.md`](../conventions.md) — prohibited skip patterns and testing conventions
+- [`practices/red-team-protocol.md`](red-team-protocol.md) — mandatory periodic independent cross-family adversarial audits
+- [`practices/airgap-verification.md`](airgap-verification.md) — isolated VMs + `tc netem` + virtual NIC link cuts for DDIL/air-gap proof
+- [`practices/e2e-testing.md`](e2e-testing.md) — journey-driving ladder (L1–L4) and managed test stacks
+- [`practices/ux-restraint.md`](ux-restraint.md) — Dual Visual Review Gate (layout plumbing + 5-second human restraint)
+- `rebar run check-decay-patterns --all` — mechanical enforcement (P1–P13)

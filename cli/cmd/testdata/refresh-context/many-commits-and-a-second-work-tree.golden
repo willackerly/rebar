@@ -39,7 +39,7 @@ lib/d.py:1:# TODO: python
 packages/g.rs:1:// TODO: rust
 
 === Worktree State ===
-<worktree>    <sha> [main]
+<worktree> <sha> [main]
 <worktree> <sha> [side]
 WARNING: 1 worktree(s) exist — verify they're active or clean them up
   To clean: git worktree prune

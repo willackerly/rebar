@@ -13,7 +13,7 @@ import (
 
 // releaseVersion is the release string of this source tree. Bump it with
 // each release; the release workflow refuses a tag that disagrees with it.
-const releaseVersion = "v4.0.2"
+const releaseVersion = "v4.1.0-alpha.2"
 
 // Version is what `rebar version` reports. Release builds and setup-rebar.sh
 // source builds stamp it with
@@ -75,8 +75,8 @@ var rootCmd = &cobra.Command{
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Skip repo detection for commands that handle their own root
 		name := cmd.Name()
-		if name == "help" || name == "version" || name == "native" || name == "install-shims" {
-			return nil // native finds its own root (nativeRoot)
+		if name == "help" || name == "version" || name == "native" || name == "install-shims" || name == "paper-lint" {
+			return nil // native finds its own root (nativeRoot); paper-lint works on any markdown file
 		}
 		// ASK works in any directory, as bin/ask always did.
 		if (name == "ask" || name == "ask-agent-loop") && cmd.Parent() != nil && cmd.Parent().Name() == "rebar" {

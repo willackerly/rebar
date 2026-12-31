@@ -87,6 +87,11 @@ authoring discipline, not of any CLI verb.
    against drifted source is rejected rather than applied. Never bypass this.
 7. **Read the source wholesale only as an escape hatch.** The normal agent path is
    `outline` → `show`/`list` the objects you need → patch by stable ID → `validate`.
+8. **Design for 5-second human clarity before authoring geometry.** Before laying
+   out a new figure, apply [`ux-restraint.md`](ux-restraint.md): one JTBD per
+   diagram, Phase-0 low-fi wireframes first, `<= 3` visual cues per node, real
+   topology links over boxes-in-boxes, and pass the Dual Visual Review Gate on
+   the rendered output.
 
 ### 3.4 What is committed and what is not
 

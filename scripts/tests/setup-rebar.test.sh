@@ -384,6 +384,27 @@ for sh in $BASHES; do
   [ "$("$H/.rebar/versions/v9.0.10/bin/rebar" version)" = "rebar v9.0.10" ] || fail "T3 [$bv] v9.0.10 missing"
   ok "T3 [$bv] 9.0.10 → v9.0.10 side by side, --no-switch keeps current"
 
+  # T3b — --no-switch on a fresh HOME is strictly side-effect-free (no current
+  # symlink, no shell RC edits) and ambient ASK_SERVER is never inherited.
+  H3b="$TMP/h$n-noswitch-fresh"
+  mkdir -p "$H3b"
+  out="$(env -i HOME="$H3b" PATH="$TPATH" SHELL=/bin/bash TMPDIR="$TMP" \
+      REBAR_REPO="$O" REBAR_RELEASE_URL="$RELURL" \
+      REBAR_RELEASES_API="file://$API/releases.json" ASK_SERVER="198.51.100.10:7232" \
+      "$sh" "$INSTALLER" v9.1.0 --no-switch 2>&1)" || { echo "$out" | tail -20 >&2; fail "T3b [$bv] failed"; }
+  [ ! -e "$H3b/.rebar/current" ] && [ ! -L "$H3b/.rebar/current" ] || fail "T3b [$bv] --no-switch created current on first install"
+  [ ! -e "$H3b/.bashrc" ] || fail "T3b [$bv] --no-switch mutated ~/.bashrc"
+  [ "$("$H3b/.rebar/versions/v9.1.0/bin/rebar" version)" = "rebar v9.1.0" ] || fail "T3b [$bv] v9.1.0 binary missing"
+  # Even on a normal switched install, ambient ASK_SERVER in env is NOT written unless --server is passed.
+  H3c="$TMP/h$n-ambient-ask"
+  mkdir -p "$H3c"
+  out="$(env -i HOME="$H3c" PATH="$TPATH" SHELL=/bin/bash TMPDIR="$TMP" \
+      REBAR_REPO="$O" REBAR_RELEASE_URL="$RELURL" \
+      REBAR_RELEASES_API="file://$API/releases.json" ASK_SERVER="198.51.100.10:7232" \
+      "$sh" "$INSTALLER" v9.1.0 2>&1)" || { echo "$out" | tail -20 >&2; fail "T3c [$bv] failed"; }
+  ! grep -q "198.51.100.10" "$H3c/.bashrc" || fail "T3c [$bv] inherited ambient ASK_SERVER into ~/.bashrc"
+  ok "T3b [$bv] --no-switch fresh install is side-effect-free & ambient ASK_SERVER not inherited"
+
   # T4
   out="$(inst "$H" "$sh" feat/x)" || { echo "$out" | tail -20 >&2; fail "T4 [$bv] failed"; }
   [ "$(current_of "$H")" = "versions/feat-x" ] || fail "T4 [$bv] current is $(current_of "$H")"

@@ -1,27 +1,30 @@
-check-decay-patterns — Flag soft-hardening patterns that look like
-done work but ship a longer-fuse failure mode.
+check-decay-patterns — Flag soft-hardening, anti-toy, and anti-skip patterns
+that look like done work but ship false greens or longer-fuse failure modes.
 
 Sources: rebar/feedback/2026-04-24-fidelity-decay-soft-hardening-patterns.md
          rebar/feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md (P8)
+         rebar/practices/test-fidelity.md (P8-P13)
 
-An author cannot reliably self-audit hardening work because the author's
-context (right now, with the test fresh) matches the consumer's context
-(six months from now, scanning a dashboard). This check applies external
-state — a structural lens — at commit time.
-
-Eight named patterns from the fidelity-decay feedback. The grep-detectable
-subset is implemented; the semantic ones (hermeticity, env-name
-plausibility) are left for the author's self-audit prompt linked from
-AGENTS.template.md. P8 (demo-spec bypass) is the banned-pattern gate from
-the e2e-bypass feedback: demo-claiming and uaks-declared specs must drive
-the surface a user touches (see practices/test-fidelity.md, Gate 2).
+Thirteen named patterns (grep/structural subset enforced here):
+  P1  silenced failure (test.fail / expect.fail)
+  P2  inverted assertion in security/audit/regression specs
+  P4  keep-in-sync comments (silent drift on upgrade)
+  P5  magic-string gating on project.name
+  P7  plausible test-only env var names (DISABLE_AUTH, SKIP_VERIFY, ...)
+  P8  demo-spec / fidelity:uaks bypasses (loginAs, page.route, storage writes)
+  P9  browser-security overrides (--disable-web-security, --ignore-certificate-errors)
+  P10 silent-skip live/e2e/integration/airgap tests on unreachable/unconfigured env
+  P11 hardcoded pass verdicts / tautology assertions
+  P12 toy demo routes (?demo=1/?mock=1) & fake in-app offline/air-gap toggles
+  P13 assertion-free test files (advisory by default; --strict-p13 to block)
 
 Modes:
   rebar run check-decay-patterns              # scan staged files
   rebar run check-decay-patterns --all        # scan everything tracked
   rebar run check-decay-patterns --paths a b  # scan specific paths
   rebar run check-decay-patterns --warn       # flag but don't fail
+  rebar run check-decay-patterns --strict-p13 # make P13 blocking
 
-Exit code: 0 if no findings (or --warn), 1 if findings in default mode.
+Exit code: 0 if no blocking findings (or --warn), 1 if blocking findings.
 
 --- exit 0 ---

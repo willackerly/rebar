@@ -19,6 +19,7 @@ import (
 // options are the flags both servers take (argparse in the originals).
 type options struct {
 	stdio, mcpOnly        bool
+	expandAskTools        bool
 	port, maxAsks         int
 	host, reposDir, repos string
 	apiKey, askBin        string
@@ -44,6 +45,7 @@ func parse(prog, description, epilog string, mcp bool, args []string, stdout, st
 	fs.StringVar(&o.repos, "repos", "", "Comma-separated paths to specific repos")
 	if mcp {
 		fs.BoolVar(&o.mcpOnly, "mcp-only", false, "Only serve MCP endpoints, not classic ASK API")
+		fs.BoolVar(&o.expandAskTools, "expand-ask-tools", false, "Legacy v1.0 mode: expose one ask_<repo>_<role> tool per agent instead of collapsed ask(repo, role, question) + deterministic read-only rebar_* tools")
 		fs.StringVar(&o.apiKey, "api-key", "", "API key for auth (or set ASK_API_KEY)")
 		fs.StringVar(&o.askBin, "ask-bin", "", "Path to ask CLI (or set ASK_BIN; default: rebar ask)")
 	} else {
@@ -203,7 +205,7 @@ Examples:
 		return 1
 	}
 	fmt.Fprintf(stderr, "\nask-mcp-server: %d repos, %d agents\n", reg.Len(), len(reg.Agents()))
-	server := &Server{Registry: reg, AskCmd: askCmd(o.askBin, self)}
+	server := &Server{Registry: reg, AskCmd: askCmd(o.askBin, self), SelfBin: self, ExpandAskTools: o.expandAskTools}
 	if o.stdio {
 		// A client that closes its end of stdout must not kill the server
 		// with SIGPIPE before it has stopped its asks: writes fail with

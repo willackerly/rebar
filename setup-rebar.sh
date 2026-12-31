@@ -75,7 +75,7 @@ Usage:
                 it a tag with no prebuilt assets is an error, except tags
                 older than v3.1.0-rc.1 (published before there were assets),
                 which are built from source
-  --no-switch   install side by side but leave ~/.rebar/current where it is
+  --no-switch   install side by side without touching ~/.rebar/current or your shell RC
   --server H:P  remote ASK server, written to your shell RC by bin/rebar-install
   --dir PATH    install base (default: ~/.rebar). Your shell RC is not
                 edited: the PATH line to add is printed instead
@@ -112,7 +112,6 @@ Env vars:
                      (default: https://api.github.com/repos/<owner>/<repo>/releases?per_page=100;
                      unauthenticated, so 60 requests/hour per IP). For mirrors
                      and the test suite, which points it at a file:// fixture
-  ASK_SERVER         same as --server
 
 Next steps after install:
   rebar new my-project -d "what it does"   # create a new rebar project
@@ -518,7 +517,9 @@ main() {
   # Edit the shell RC? "" = only for the default install base.
   MODIFY_RC=""
   [[ -n "$REBAR_DIR" ]] && DIR_GIVEN=1 || DIR_GIVEN=0
-  ASK_SERVER="${ASK_SERVER:-}"
+  # Only apply --server when explicitly passed (never inherit ambient ASK_SERVER
+  # from the caller's shell environment into ~/.zshrc or ~/.bashrc).
+  ASK_SERVER=""
   VERSION="${REBAR_REF:-}"
   FROM_SOURCE=0
   SWITCH=1
@@ -722,8 +723,7 @@ EOF
   if [[ -L "$REBAR_DIR/current" ]]; then
     PREVIOUS="$(readlink "$REBAR_DIR/current")"
   fi
-  if [[ "$SWITCH" -eq 1 || -z "$PREVIOUS" ]]; then
-    [[ "$SWITCH" -eq 1 ]] || warn "no current version yet; making $NAME current despite --no-switch"
+  if [[ "$SWITCH" -eq 1 ]]; then
     switch_current "$NAME"
     SWITCHED=1
   else
@@ -767,8 +767,10 @@ EOF
     else
       ok "current: $NAME"
     fi
-  else
+  elif [[ -n "$PREVIOUS" ]]; then
     ok "current stays at ${PREVIOUS#versions/} (--no-switch). Switch with: ln -sfn versions/$NAME $REBAR_DIR/current"
+  else
+    ok "current not set (--no-switch; shell RC not edited). Run directly: $TARGET/bin/rebar (or switch with: ln -sfn versions/$NAME $REBAR_DIR/current)"
   fi
   log "Installed versions: $(cd "$REBAR_DIR/versions" && ls -1 | tr '\n' ' ')"
 

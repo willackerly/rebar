@@ -84,7 +84,7 @@ func TestMCPClaudeCodeCompat(t *testing.T) {
 				steps = append(steps, mcpStep{line, call})
 				reqs = append(reqs, req)
 			}
-			transcript, stderr, code := mcpConverse(t, []string{testBinary(t), "mcp", "serve", "--stdio", "--repos-dir", repos, "--ask-bin", stub}, mcpEnv(t), steps)
+			transcript, stderr, code := mcpConverse(t, []string{testBinary(t), "mcp", "serve", "--stdio", "--expand-ask-tools", "--repos-dir", repos, "--ask-bin", stub}, mcpEnv(t), steps)
 			if code != 0 || strings.Contains(stderr, "ignored invalid message") || strings.Contains(transcript, "(after end of input)") {
 				t.Fatalf("exit %d:\n%s%s", code, transcript, stderr)
 			}
@@ -233,12 +233,16 @@ func TestMCPSDKClient(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("tools/list: %v %v", tools, err)
 	}
-	res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "ask_web_product", Arguments: map[string]any{"question": "Who?", "verbose": true}})
+	res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "ask", Arguments: map[string]any{"repo": "web", "role": "product", "question": "Who?", "verbose": true}})
 	if err != nil || res.IsError || firstTextContent(res) != "answer from web: -v --question -- product Who?" {
-		t.Errorf("tools/call: %+v %v", res, err)
+		t.Errorf("tools/call collapsed ask: %+v %v", res, err)
+	}
+	res, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "ask_web_product", Arguments: map[string]any{"question": "Who?", "verbose": true}})
+	if err != nil || res.IsError || firstTextContent(res) != "answer from web: -v --question -- product Who?" {
+		t.Errorf("tools/call legacy alias: %+v %v", res, err)
 	}
 	res, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "ask_web_broken", Arguments: map[string]any{"question": "q"}})
 	if err != nil || !res.IsError || !strings.Contains(firstTextContent(res), "ask: error: claude invocation failed") {

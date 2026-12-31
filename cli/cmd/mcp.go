@@ -10,20 +10,23 @@ import (
 
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
-	Short: "ASK's MCP server (Claude Code tools for every agent)",
-	Long: `ASK's Model Context Protocol server, built in.
+	Short: "ASK & REBAR read-only MCP server (collapsed 5-tool surface)",
+	Long: `ASK & REBAR Model Context Protocol server, built in (CONTRACT:S3-MCP-SERVER.2.0).
 
   rebar mcp serve --stdio --repos-dir ~/dev     # what .mcp.json runs
   rebar mcp serve --port 7232 --repos-dir /srv  # Streamable HTTP /mcp + classic API
 
-Every agents/<role>/AGENT.md in the repos found becomes a tool
-ask_<repo>_<role>; tools/call runs 'rebar ask <role> "<question>"' in that
-repo. bin/ask-mcp-server runs 'rebar mcp serve', so existing .mcp.json files
-keep working; 'rebar migrate' proposes pointing them at rebar directly.`,
+Exposes 5 bounded, strictly read-only tools by default:
+  ask(repo, role, question), rebar_practice_read(name),
+  rebar_gate_checklist(archetype), rebar_audit(repo), rebar_check(repo).
+Legacy ask_<repo>_<role> tool calls still work transparently via middleware
+aliasing; pass --expand-ask-tools for the v1.0 per-agent tools/list.
+bin/ask-mcp-server runs 'rebar mcp serve', so existing .mcp.json files keep
+working; 'rebar migrate' proposes pointing them at rebar directly.`,
 }
 
 var mcpServeCmd = &cobra.Command{
-	Use:                "serve [--stdio] [--port N] [--host H] [--repos-dir DIR] [--repos PATHS] [--mcp-only] [--api-key KEY] [--ask-bin PATH]",
+	Use:                "serve [--stdio] [--port N] [--host H] [--repos-dir DIR] [--repos PATHS] [--mcp-only] [--expand-ask-tools] [--api-key KEY] [--ask-bin PATH]",
 	Short:              "Run the MCP server (bin/ask-mcp-server)",
 	DisableFlagParsing: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

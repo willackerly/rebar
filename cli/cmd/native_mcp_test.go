@@ -235,7 +235,7 @@ func mcpEnv(t *testing.T, extra ...string) []string {
 // the bin/ask-mcp-server shim (what .mcp.json files name).
 func TestMCPStdioGolden(t *testing.T) {
 	repos, stub := mcpFixture(t)
-	args := []string{"--stdio", "--repos-dir", repos, "--ask-bin", stub}
+	args := []string{"--stdio", "--expand-ask-tools", "--repos-dir", repos, "--ask-bin", stub}
 	env := mcpEnv(t, "ASK_SERVER=elsewhere:1")
 	goOut, goErr, goCode := mcpConverse(t, append([]string{testBinary(t), "mcp", "serve"}, args...), env, mcpSession)
 	norm := func(s string) string {
@@ -485,7 +485,7 @@ func TestMCPHTTPGolden(t *testing.T) {
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			goPort := freePort(t)
-			flags := append([]string{"--repos-dir", repos, "--ask-bin", stub, "--host", "127.0.0.1"}, mode.flags...)
+			flags := append([]string{"--expand-ask-tools", "--repos-dir", repos, "--ask-bin", stub, "--host", "127.0.0.1"}, mode.flags...)
 			startHTTP(t, append([]string{testBinary(t), "mcp", "serve", "--port", strconv.Itoa(goPort)}, flags...), mcpEnv(t), goPort)
 			compareHTTP(t, mode.name, goPort, mode.reqs, norm)
 		})
@@ -594,7 +594,7 @@ func TestMCPNativeAsk(t *testing.T) {
 func TestMCPClientGolden(t *testing.T) {
 	repos, stub := mcpFixture(t)
 	port := freePort(t)
-	startHTTP(t, []string{testBinary(t), "mcp", "serve", "--port", strconv.Itoa(port), "--host", "127.0.0.1", "--repos-dir", repos, "--ask-bin", stub}, mcpEnv(t), port)
+	startHTTP(t, []string{testBinary(t), "mcp", "serve", "--expand-ask-tools", "--port", strconv.Itoa(port), "--host", "127.0.0.1", "--repos-dir", repos, "--ask-bin", stub}, mcpEnv(t), port)
 	url := "http://127.0.0.1:" + strconv.Itoa(port)
 	goOut, goErr, goCode := runSplit(t, t.TempDir(), mcpEnv(t), "", testBinary(t), "mcp", "client", url)
 	if goCode != 0 {

@@ -74,30 +74,33 @@ var scriptHelp = map[string]string{
 		"  - Fails if resolved target is not in `git ls-files`.\n" +
 		"\n",
 	"check-decay-patterns": "" +
-		"check-decay-patterns — Flag soft-hardening patterns that look like\n" +
-		"done work but ship a longer-fuse failure mode.\n" +
+		"check-decay-patterns — Flag soft-hardening, anti-toy, and anti-skip patterns\n" +
+		"that look like done work but ship false greens or longer-fuse failure modes.\n" +
 		"\n" +
 		"Sources: rebar/feedback/2026-04-24-fidelity-decay-soft-hardening-patterns.md\n" +
 		"         rebar/feedback/processed/2026-04-27-e2e-test-bypass-closed-loop-verification-drift.md (P8)\n" +
+		"         rebar/practices/test-fidelity.md (P8-P13)\n" +
 		"\n" +
-		"An author cannot reliably self-audit hardening work because the author's\n" +
-		"context (right now, with the test fresh) matches the consumer's context\n" +
-		"(six months from now, scanning a dashboard). This check applies external\n" +
-		"state — a structural lens — at commit time.\n" +
-		"\n" +
-		"Eight named patterns from the fidelity-decay feedback. The grep-detectable\n" +
-		"subset is implemented; the semantic ones (hermeticity, env-name\n" +
-		"plausibility) are left for the author's self-audit prompt linked from\n" +
-		"AGENTS.template.md. P8 (demo-spec bypass) is the banned-pattern gate from\n" +
-		"the e2e-bypass feedback: demo-claiming and uaks-declared specs must drive\n" +
-		"the surface a user touches (see practices/test-fidelity.md, Gate 2).\n" +
+		"Thirteen named patterns (grep/structural subset enforced here):\n" +
+		"  P1  silenced failure (test.fail / expect.fail)\n" +
+		"  P2  inverted assertion in security/audit/regression specs\n" +
+		"  P4  keep-in-sync comments (silent drift on upgrade)\n" +
+		"  P5  magic-string gating on project.name\n" +
+		"  P7  plausible test-only env var names (DISABLE_AUTH, SKIP_VERIFY, ...)\n" +
+		"  P8  demo-spec / fidelity:uaks bypasses (loginAs, page.route, storage writes)\n" +
+		"  P9  browser-security overrides (--disable-web-security, --ignore-certificate-errors)\n" +
+		"  P10 silent-skip live/e2e/integration/airgap tests on unreachable/unconfigured env\n" +
+		"  P11 hardcoded pass verdicts / tautology assertions\n" +
+		"  P12 toy demo routes (?demo=1/?mock=1) & fake in-app offline/air-gap toggles\n" +
+		"  P13 assertion-free test files (advisory by default; --strict-p13 to block)\n" +
 		"\n" +
 		"Modes:\n" +
 		"  rebar run check-decay-patterns              # scan staged files\n" +
 		"  rebar run check-decay-patterns --all        # scan everything tracked\n" +
 		"  rebar run check-decay-patterns --paths a b  # scan specific paths\n" +
 		"  rebar run check-decay-patterns --warn       # flag but don't fail\n" +
+		"  rebar run check-decay-patterns --strict-p13 # make P13 blocking\n" +
 		"\n" +
-		"Exit code: 0 if no findings (or --warn), 1 if findings in default mode.\n" +
+		"Exit code: 0 if no blocking findings (or --warn), 1 if blocking findings.\n" +
 		"\n",
 }

@@ -62,15 +62,19 @@ Think like an attacker — cheapest path to damage:
 - Supply chain: known CVEs in dependencies, unmaintained packages, lockfile integrity
 - Deployment surface: environment variable leaks, default credentials, unnecessary ports
 
-### Persona 4: Fidelity Analyst
+### Persona 4: Fidelity & Anti-Toy Auditor
 
-Check data integrity across every transformation:
-- Lossy conversions: data that changes format, encoding, or precision
-- Silent truncation: strings, numbers, arrays, or objects that get clipped without warning
-- Encoding issues: UTF-8 handling, binary data, base64 round-tripping
-- Type coercion surprises: JavaScript `==`, Go nil vs zero-value, SQL NULL semantics
-- Serialization fidelity: does JSON→object→JSON produce identical output?
-- Visual fidelity (if applicable): does rendered output match source data?
+Hunt false-green suites AND data corruption across every transformation:
+- **Anti-toy / anti-skip test audit** (run `rebar run check-decay-patterns --all` first):
+  - Hardcoded `'pass'` verdicts or tautology assertions (`expect(true).toBe(true)`, `verdict = "pass"`) [P11]
+  - Assertion-free tests (`console.log` / `print`-only specs that exit 0 without verifying behavior) [P13]
+  - Count-only or shape-only assertions (`length > 0`, `status === 200`) hiding semantic corruption or wrong output
+  - Toy demo routes, wrappers, or query shortcuts (`?demo=1`, `?mock=1`) bypassing the real app [P12]
+  - Fake in-app offline/air-gap checkboxes instead of VM/netns topological isolation [P12]
+  - Silently skipped or unlinked critical tests (`t.Skip` / `test.skip` / `pytest.skip` on unreachable services) [P10]
+- **Data & visual fidelity:**
+  - Lossy conversions, silent truncation, UTF-8/binary/base64 round-trip drift, type coercion surprises
+  - Serialization fidelity (JSON/wire round-trip) and visual fidelity against source data
 
 ### Persona 5: API/Contract Reviewer
 

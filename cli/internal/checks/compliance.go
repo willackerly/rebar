@@ -46,7 +46,7 @@ var (
 // ComplianceExampleVersion is the release the script's hints name (the
 // version to write to .rebar-version and the badge); rebar's release bumps
 // it with the script (TestComplianceExampleVersion).
-const ComplianceExampleVersion = "v4.0.2"
+const ComplianceExampleVersion = "v4.1.0-alpha.2"
 
 // tierLabel is the badge level of a tier.
 func tierLabel(tier string) string {
@@ -194,6 +194,12 @@ func runCompliance(ctx *Context, args []string) int {
 					"  Agents need to know they can use 'ask <role> \"question\"' for focused queries.",
 					"  Add a reference in the Cold Start or Reference section.")
 				errors++
+			}
+			maxLinesRaw := config.RCValueOr(root, "agents_max_lines", "REBAR_AGENTS_MAX_LINES", "200")
+			if maxLines, ok := TestInt(maxLinesRaw); ok && maxLines > 0 {
+				if n := int64(len(textLines(data))); n > maxLines {
+					say(fmt.Sprintf("WARN: AGENTS.md has %d lines (recommended <= %d; trim top-banner bloat or configure agents_max_lines in .rebarrc)", n, maxLines))
+				}
 			}
 		} else {
 			say("", "FAIL: AGENTS.md not found (required at Tier 2+)")

@@ -110,6 +110,7 @@
 627e47c911ad4723be95ed6994f6e98fde6b0193 check-contract-headers.sh
 62b5b4da7b31768914653ca252c1eb21b7062a7b _rebar-config.sh
 63fc340e6155b8c50e142e2814b2a8e16149ade1 ci-check.sh
+64441b31316e735509df841a64ade2ca8e9b7468 check-public-hygiene.sh
 65426791dacb037fcddc1695ad0f1999d137a4bd steward.sh
 65916e51080b0a52949a3e04deb9f9fe4ac71355 README.md
 66d99dd010460f586add3211461f8dfbbad17252 check-ground-truth.sh
@@ -228,6 +229,7 @@ ba2f8bb38aa90c7f4c6d675c62a3791138d299da steward.sh
 bb548afbe9ad5aed80538b735b125b48b159ca14 pre-commit.sh
 be4bd84f4c93567dfe529171cd65e169b17058dc cold-start-checks.sh
 be969ddf7c7d86a0d10d82ffde817e3c4ba6584b check-fix-commit.sh
+c20ea040672b7dbe814ee81431b3ae36596df81c README.md
 c2ecbd27b6dcc0df6c9e75dabacbb7db2c3bf25e package-release.sh
 c3197b28a5381cf768eb1765040cf523afe07cd5 cold-start-checks.sh
 c447dc9683b3fc41157e432efbc10f120a684091 steward.sh

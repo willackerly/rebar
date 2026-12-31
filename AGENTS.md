@@ -1,6 +1,6 @@
 # AGENTS.md — working on rebar itself
 
-> **rebar v4.0.2** | **Tier 3: ENFORCED** — this repo dogfoods its own methodology.
+> **rebar v4.1.0-alpha.2** | **Tier 3: ENFORCED** — this repo dogfoods its own methodology.
 
 ## Read Before Coding
 
@@ -72,7 +72,7 @@ The rebar source repo has contracts for its own load-bearing components:
 |----------|-----------|-----------------|
 | `CONTRACT:S1-STEWARD.2.0` | Quality scanner (steward.sh + companion infra) | `rebar run steward`, `agents/steward/` |
 | `CONTRACT:S2-ASK-CLI.1.0` | Persistent role-agent CLI | `cli/internal/ask`, `bin/ask`, `bin/ask-server`, `bin/ask-agent-loop` |
-| `CONTRACT:S3-MCP-SERVER.1.0` | MCP bridge exposing ASK as Claude-Code-native tools | `cli/internal/mcp`, `bin/ask-mcp-server` |
+| `CONTRACT:S3-MCP-SERVER.2.0` | MCP bridge exposing collapsed `ask` + read-only deterministic `rebar_*` tools | `cli/internal/mcp`, `bin/ask-mcp-server` |
 
 **Rules:**
 1. Don't modify these without checking the contract first.
