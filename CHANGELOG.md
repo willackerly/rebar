@@ -22,6 +22,42 @@ _Nothing yet._
 
 ---
 
+## v4.1.0-alpha.2 — 2026-12-31
+
+Lab Candidate (`lc/v4.1`) follow-up pre-release incorporating 6 field-verified
+fixes from multi-repo `v4.1.0-alpha.1` dry-run testing. Install side by side
+(strictly side-effect-free, even on a first install) via:
+`curl -fsSL https://raw.githubusercontent.com/willackerly/rebar/v4.1.0-alpha.2/setup-rebar.sh | bash -s -- v4.1.0-alpha.2 --no-switch`.
+
+- **Installer `--no-switch` & ambient env hygiene (P0):** `setup-rebar.sh --no-switch`
+  is now strictly side-effect-free even when `~/.rebar/current` does not exist
+  yet (never creates `current` or edits shell RC files); `setup-rebar.sh` no
+  longer silently inherits ambient `ASK_SERVER` from the caller's environment
+  unless `--server` is passed explicitly; replaced RFC-1918 doc example in
+  `bin/README.md` with RFC-5737 `198.51.100.10:7232`.
+- **`P11-hardcoded-pass-verdict` precision (P1):** suppresses `verdict: 'pass'`
+  inside single- and multi-line assertion matchers (`expect(...).toEqual(...)`)
+  and imperative default-then-flip accumulators (10-line lookahead for failure
+  branches) while keeping tautology assertions (`expect(true).toBe(true)`, etc.)
+  blocking.
+- **`P13-assertion-free-test` ergonomics (P1):** recognizes custom assertion
+  helpers (`assert*`, `require*`, `check*`, `ensure*`, `verify*`, `raise`,
+  `panic`) across JS/TS, Python, and Go, and runs advisory by default
+  (pass `--strict-p13` to make P13 blocking).
+- **`check-jtbd-presence` parser & migration fixes (P1):** strips optional
+  `<repo>/` or `<ns>:` prefixes in `# CONTRACT:` feature tags and code refs
+  (including `scripts/*.mjs`/`.cjs`), recognizes `TRACEABILITY.md`/`JTBD.md`
+  feature links, and emits `UNLINKED-FEATURE` as an advisory warning for smooth
+  v4.0→v4.1 migration.
+- **`rebar audit` defaults (P2):** excludes `.venv` and `venv` by default,
+  accepts `<!-- freshness: YYYY-MM-DD -->` alongside `last-synced:` in
+  `QUICKCONTEXT.md`, and recognizes `Tier 0/1/2/3` in `AGENTS.md`.
+- **Help & UX polish (P2):** updated `check-decay-patterns --help` (P1–P13 +
+  `--strict-p13`), updated `rebar mcp --help` for collapsed 5-tool MCP v2.0,
+  and added scanned file count to clean `check-decay-patterns` output.
+
+---
+
 ## v4.1.0-alpha.1 — 2026-12-31
 
 Lab Candidate (`lc/v4.1`) pre-release for fleet review and side-by-side testing

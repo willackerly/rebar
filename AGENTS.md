@@ -1,6 +1,6 @@
 # AGENTS.md — working on rebar itself
 
-> **rebar v4.1.0-alpha.1** | **Tier 3: ENFORCED** — this repo dogfoods its own methodology.
+> **rebar v4.1.0-alpha.2** | **Tier 3: ENFORCED** — this repo dogfoods its own methodology.
 
 ## Read Before Coding
 
